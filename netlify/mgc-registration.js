@@ -120,10 +120,10 @@
     try {
       out = await rpc('register_for_today');
       if (out && out.result === 'registered') {
-        state.message = 'You’re registered for today. The admin will confirm you.';
+        state.message = 'You’re in for today ✅';
         try {
           if (typeof root.createNotification === 'function') {
-            await root.createNotification('registration', '👤 New Registration', `${out.name} is waiting for approval.`, { target: 'admin' });
+            await root.createNotification('registration', '👤 New Registration', `${out.name} registered (signed in, auto-approved).`, { target: 'admin' });
           }
         } catch (_) {}
       } else if (out && out.result === 'already_registered') {
@@ -198,7 +198,7 @@
     const now = serverNow();
     let line = '', button = '';
     if (s.registered) {
-      const statusText = s.status === 'approved' ? 'You’re confirmed for today ✅' : (s.status === 'declined' ? 'The admin declined today’s registration.' : 'You’re registered ✅ Waiting for admin approval.');
+      const statusText = s.status === 'approved' ? 'You’re in ✅' : (s.status === 'declined' ? 'The admin declined today’s registration.' : 'You’re on the list. Waiting for admin approval.');
       line = '<strong>' + esc(statusText) + '</strong>';
       if (st === 'open') line += '<br><small>Registration locks at ' + esc(time12(s.lock_time)) + ' (' + esc(countdown(Date.parse(s.locks_at) - now)) + ' left)</small>';
       if (s.can_unregister && (st === 'open' || st === 'not_open')) button = '<button class="btn btn-back" style="width:auto;margin:0;"' + dis + ' onclick="MGCRegistration.unregister()">Can’t make it</button>';

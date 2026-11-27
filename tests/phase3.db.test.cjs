@@ -85,19 +85,19 @@ test('P3: register before open and after lock is refused by the server', async (
   assert.equal(await count(db, 'players'), 0);
 });
 
-test('P3: register adds the golfer to today\'s roster exactly like the old form (pending, no team), no duplicates', async () => {
+test('P3: register adds the signed-in golfer to today\'s roster already approved (no team), no duplicates', async () => {
   const { db } = await setup();
   const u = await golfer(db, 'a@example.test', 'Fake Alpha');
   await setNow(db, SAT.mid);
   const r = await pg.rpc(db, u, 'register_for_today');
-  assert.deepEqual({ result: r.result, status: r.status, name: r.name }, { result: 'registered', status: 'pending', name: 'Fake Alpha' });
+  assert.deepEqual({ result: r.result, status: r.status, name: r.name }, { result: 'registered', status: 'approved', name: 'Fake Alpha' });
   assert.doesNotMatch(JSON.stringify(r), /league_player_id/);
   const rows = await rosterFor(db, u);
   assert.equal(rows.length, 1);
   const lp = (await db.query(`select league_player_id from public.golfer_accounts where auth_user_id = $1`, [u.id])).rows[0].league_player_id;
   assert.equal(rows[0].league_player_id, lp);
   assert.equal(rows[0].name, 'Fake Alpha');
-  assert.equal(rows[0].status, 'pending');
+  assert.equal(rows[0].status, 'approved', 'signed-in golfers are auto-approved');
   assert.equal(rows[0].team, null);
   assert.equal(rows[0].is_captain, false);
   assert.equal(rows[0].course, 'Cliffside Golf Club');
@@ -106,7 +106,7 @@ test('P3: register adds the golfer to today\'s roster exactly like the old form 
   await Promise.all([pg.rpc(db, u, 'register_for_today'), pg.rpc(db, u, 'register_for_today')]);
   assert.equal(await count(db, 'players'), 1);
   const s = await pg.rpc(db, u, 'registration_status');
-  assert.equal(s.registered, true); assert.equal(s.status, 'pending'); assert.equal(s.can_unregister, true);
+  assert.equal(s.registered, true); assert.equal(s.status, 'approved'); assert.equal(s.can_unregister, true);
 });
 
 test('P3: a name already typed into the old form today is linked, not duplicated', async () => {
@@ -122,6 +122,19 @@ test('P3: a name already typed into the old form today is linked, not duplicated
   assert.equal(rows[0].league_player_id, LP[0].id);
   assert.equal(rows[0].auth_user_id, u.id);
   assert.equal(rows[0].status, 'approved', 'existing approval is kept');
+});
+
+test('P3: an old-form golfer still waiting for approval stays pending when they later sign in and tap Register', async () => {
+  const { db, admin } = await setup();
+  await setNow(db, SAT.mid);
+  const name = LP[3].name;
+  await db.query(`insert into public.players (name, status, registered_at) values ($1, 'pending', '2026-11-28T12:10:00Z')`, [name]);
+  await db.query(`insert into public.players (name, status, registered_at) values ('Fake Walk-in', 'pending', '2026-11-28T12:11:00Z')`);
+  const u = await legacyGolfer(db, admin, 'pend@example.test', name);
+  const r = await pg.rpc(db, u, 'register_for_today');
+  assert.equal(r.result, 'already_registered'); assert.equal(r.status, 'pending');
+  const st = (await db.query(`select name, status from public.players order by registered_at`)).rows;
+  assert.deepEqual(st, [{ name, status: 'pending' }, { name: 'Fake Walk-in', status: 'pending' }], 'old-form rows unchanged');
 });
 
 test('P3: yesterday\'s leftover roster row does not count as registered today', async () => {

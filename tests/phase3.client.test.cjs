@@ -54,7 +54,7 @@ test('P3 UI: before 6:00 shows "opens at" with a countdown and a disabled button
   assert.doesNotMatch(g.card(), /[0-9a-f]{8}-[0-9a-f]{4}-/i, 'no internal ids on screen');
 });
 
-test('P3 UI: open -> Register to Play Today -> registered (waiting for approval) -> Can\'t make it', async () => {
+test('P3 UI: open -> Register to Play Today -> "You\'re in ✅" (auto-approved) -> Can\'t make it', async () => {
   const db = await fresh();
   await setNow(db, '2026-11-28T13:00:00Z');   // 8:00 AM ET
   const notes = [];
@@ -65,10 +65,12 @@ test('P3 UI: open -> Register to Play Today -> registered (waiting for approval)
   const out = await g.R.register();
   assert.equal(out.result, 'registered');
   assert.match(g.card(), /data-state="registered"/);
-  assert.match(g.card(), /Waiting for admin approval/);
+  assert.match(g.card(), /You’re in ✅/);
+  assert.doesNotMatch(g.card(), /Waiting for admin approval/);
+  assert.equal((await db.query('select status from public.players')).rows[0].status, 'approved');
   assert.match(g.card(), /Can’t make it/);
   assert.equal(notes.length, 1, 'admin still gets the "new registration" alert');
-  assert.match(notes[0][2], /Fake Alpha is waiting for approval/);
+  assert.match(notes[0][2], /Fake Alpha registered \(signed in, auto-approved\)/);
   assert.equal((await g.R.register()).result, 'already_registered');
   assert.equal(Number((await db.query('select count(*)::int c from public.players')).rows[0].c), 1);
   await g.R.unregister();

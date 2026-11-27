@@ -6,8 +6,9 @@
 -- Requires the Phase 2 files (current_golfer_id, is_golfer_admin, _require_signed_in, norm_golfer_name).
 --
 -- How it fits the existing app:
---   * players stays the daily roster. register_for_today() adds the signed-in golfer to it exactly like the
---     existing form does (status 'pending', no team), so approval, teams, captains and scoring are unchanged.
+--   * players stays the daily roster. register_for_today() adds the signed-in golfer to it like the existing
+--     form does, but already APPROVED (Gabe, 2026-11-27: signed-in golfers are trusted), still with no team, so
+--     teams, captains and scoring are unchanged. Golfers who use the old name form still arrive as 'pending'.
 --   * The registration window is stored per golf date (America/New_York). No row for a date = 6:00-9:30 AM.
 --   * The server decides open / locked from its own clock; a phone's clock or time zone cannot change it.
 --   * When an admin changes today's window, the same times are copied into settings (key 'app') so every
@@ -163,7 +164,8 @@ begin
 
   row_id := public._todays_player_row(lp, uid);
   if row_id is not null then
-    -- already on today's list (maybe typed into the old form): just make sure it points at this golfer
+    -- already on today's list (maybe typed into the old form): just make sure it points at this golfer.
+    -- Its status is left exactly as it is (an old-form 'pending' row still waits for the admin).
     update public.players
        set league_player_id = coalesce(league_player_id, lp),
            auth_user_id     = coalesce(auth_user_id, uid)
@@ -173,12 +175,12 @@ begin
   end if;
 
   insert into public.players (name, league_player_id, auth_user_id, status, team, is_captain, course, registered_at)
-  values (lp_row.name, lp, uid, 'pending', null, false, 'Cliffside Golf Club', public._mgc_now());
+  values (lp_row.name, lp, uid, 'approved', null, false, 'Cliffside Golf Club', public._mgc_now());
 
   insert into public.registration_log (golf_date, league_player_id, action, acted_by)
   values (d, lp, 'register', uid);
 
-  return jsonb_build_object('result', 'registered', 'status', 'pending', 'name', lp_row.name);
+  return jsonb_build_object('result', 'registered', 'status', 'approved', 'name', lp_row.name);
 end;
 $$;
 
