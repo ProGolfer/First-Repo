@@ -1,7 +1,8 @@
 # Supabase — Money Game Central
 
-**Applied to the live project:** `add_players_auth_user_id` (2026-11-11) and the four Phase 2 files (2026-11-18).
-**NOT applied:** `20261127120000_phase3_register_today.sql` (Phase 3) — waiting for Gabe's OK.
+**Applied to the live project:** `add_players_auth_user_id` (2026-11-11), the four Phase 2 files (2026-11-18), and Phase 3
+`20261127120000_phase3_register_today.sql` (2026-11-27 ~8:49 AM ET, live version 20261127134947, with Gabe's OK, after a verified backup).
+Anything added later is NOT applied until Gabe says so.
 Apply in filename order, one at a time, only with Gabe's OK.
 
 | File | What it does | Touches existing data? |
@@ -11,7 +12,7 @@ Apply in filename order, one at a time, only with Gabe's OK.
 | `20261118120100_phase2_player_profiles_fk.sql` | `player_profiles.player_id` now points at the permanent `league_players` instead of the nightly `players` table. Table has 0 rows. | no |
 | `20261118120200_phase2_profile_functions.sql` | Sign-in-only functions: `my_golfer_profile`, `check_profile_name`, `create_my_profile`, `claim_legacy_profile`, `admin_list_profiles`, `admin_unlink_profile`, `admin_relink_profile` (+ helpers). | no |
 | `20261118184500_phase2_suggest_similar_names.sql` | APPLIED. "Did you mean …?" look-alike name check. | no |
-| `20261127120000_phase3_register_today.sql` | NOT APPLIED. New tables `registration_windows` (open/lock time per golf date, default 6:00–9:30 ET) and `registration_log`; both RLS-locked. Sign-in-only functions `registration_status`, `register_for_today`, `unregister_for_today`, admin-only `admin_set_registration_window`. Adds the signed-in golfer to `players` as `approved` (no team); old-form golfers stay `pending`. When an admin changes today's times it also writes them into `settings` (key `app`) so the old screens match. | adds rows only when golfers register; never edits scores or history |
+| `20261127120000_phase3_register_today.sql` | APPLIED 2026-11-27. New tables `registration_windows` (open/lock time per golf date, default 6:00–9:30 ET) and `registration_log`; both RLS-locked. Sign-in-only functions `registration_status`, `register_for_today`, `unregister_for_today`, admin-only `admin_set_registration_window`. Adds the signed-in golfer to `players` as `approved` (no team); old-form golfers stay `pending`. When an admin changes today's times it also writes them into `settings` (key `app`) so the old screens match. | adds rows only when golfers register; never edits scores or history |
 
 `seed/admin-gabe-after-claim.sql` is NOT a migration. Run it by hand once, after Gabe has signed in and linked "Gabe".
 
