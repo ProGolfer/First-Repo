@@ -53,7 +53,9 @@
     not_pending: 'That request has already been reviewed.',
     not_admin: 'Only league admins can do that.',
     not_linked: 'That profile is not linked to anyone.',
-    last_admin: 'You cannot unlink the last admin.',
+    last_admin: 'There has to be at least one admin, so this one has to stay.',
+    owner_protected: 'This is the league owner. The owner always stays admin and cannot be unlinked.',
+    profile_inactive: 'That profile is inactive. Make it active first.',
     user_not_found: 'No one has signed in with that email yet. They need to sign in once first.',
     user_already_linked: 'That email is already linked to another profile.'
   };
@@ -168,6 +170,7 @@
   // Phase 3: let the "Register to Play Today" card follow the sign-in state (never blocks the app).
   function refreshRegistration() {
     try { if (root.MGCRegistration) Promise.resolve(root.MGCRegistration.refresh()).catch(() => {}); } catch (_) {}
+    try { if (root.MGCCaptains) Promise.resolve(root.MGCCaptains.refresh()).catch(() => {}); } catch (_) {}
   }
 
   async function init() {
@@ -353,6 +356,22 @@
     catch (err) { state.message = friendly(err); }
     render();
   }
+  // Phase 4: make / remove admin (needs a signed-in profile). The owner and the last admin are protected on the server.
+  async function adminSetAdmin(index, makeAdmin) {
+    const row = state.adminRows && state.adminRows[index]; if (!row || !row.linked) return;
+    const q = makeAdmin
+      ? 'Make ' + row.name + ' an admin? Admins can approve golfers, change teams and captains, and make other admins.'
+      : 'Remove admin from ' + row.name + '? They keep their profile and history.';
+    if (!root.confirm(q)) return;
+    try {
+      await rpc('admin_set_admin', { p_league_player_id: row.league_player_id, p_make_admin: !!makeAdmin });
+      const done = row.name + (makeAdmin ? ' is now an admin.' : ' is no longer an admin.');
+      if (!makeAdmin) await refreshAccount();   // in case an admin removed themselves
+      await loadAdminRows();
+      state.message = done;
+    } catch (err) { state.message = friendly(err); }
+    render();
+  }
   async function adminApproveClaim(index) {
     const row = state.pendingRequests && state.pendingRequests[index]; if (!row) return;
     if (!root.confirm('Approve ' + row.name + ' for ' + (row.email || 'this sign-in') + '? This links their email to that league profile.')) return;
@@ -462,7 +481,10 @@
       '<span><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.rounds) + ' round' + (r.rounds === 1 ? '' : 's') + (r.is_admin ? ' \u00b7 admin' : '') + '</small></span>' +
       '<span>' + (r.linked ? esc(r.email || 'Linked') : '<em>Not linked</em>') + '</span>' +
       '<span>' + (r.linked
-        ? '<button class="btn btn-back" style="width:auto;margin:0;" onclick="MGCAccounts.adminUnlink(' + i + ')">Unlink</button>'
+        ? (r.is_admin
+            ? '<button class="btn btn-back" style="width:auto;margin:0 6px 0 0;" onclick="MGCAccounts.adminSetAdmin(' + i + ', false)">Remove admin</button>'
+            : (r.active === false ? '' : '<button class="btn btn-primary" style="width:auto;margin:0 6px 0 0;" onclick="MGCAccounts.adminSetAdmin(' + i + ', true)">Make admin</button>')) +
+          '<button class="btn btn-back" style="width:auto;margin:0;" onclick="MGCAccounts.adminUnlink(' + i + ')">Unlink</button>'
         : '<button class="btn btn-primary" style="width:auto;margin:0;" onclick="MGCAccounts.adminRelink(' + i + ')">Link to email</button>') + '</span></div>').join('');
     return msgHtml() + pendingBlock + '<div class="award-empty" style="margin-bottom:8px;">Unlinking never changes a golfer\u2019s profile or history. It only frees the profile to be claimed again.</div>' + rows;
   }
@@ -487,7 +509,7 @@
 
   const api = {
     init, open, render, refreshAccount, sendLink, verifyCode, submitName, claimProfile, acceptSuggestion, createAnyway, differentName, back, signOut,
-    renderAdminProfiles, adminUnlink, adminRelink, adminApproveClaim, adminRejectClaim,
+    renderAdminProfiles, adminUnlink, adminRelink, adminApproveClaim, adminRejectClaim, adminSetAdmin,
     // exposed for tests / other modules
     state: () => state, accountName: () => (state.account && state.account.linked ? state.account.name : ''),
     isLinked: () => !!(state.account && state.account.linked), isAdmin: () => !!(state.account && state.account.is_admin),

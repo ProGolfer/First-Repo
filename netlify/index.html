@@ -3346,6 +3346,7 @@
       </div>
       <div id="account-banner"></div>
       <div id="mgc-register-today"></div>
+      <div id="mgc-captain-today"></div>
 
       <div class="saturday-hero-row">
         <div id="event-status-dashboard" class="event-status-panel">
@@ -4081,6 +4082,8 @@
                 <p>Set the number of teams, move players, change captains, and fix team assignments.</p>
               </div>
             </div>
+
+            <div id="mgc-admin-captains"></div>
 
             <div class="approval-note" style="background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.24);">
               <div class="title">🚩 Team Control</div>
@@ -12210,6 +12213,7 @@ async function toggleCaptain(id, makeCaptain) {
       if(t==='league-records') loadAdminLeagueRecords();
       if(t==='awards') renderAdminAwards();
       if(t==='profiles' && window.MGCAccounts) MGCAccounts.renderAdminProfiles();
+      if(t==='teams' && window.MGCCaptains) MGCCaptains.refresh();
     }
 
     function logout(){ showView('view-home'); }
@@ -12312,15 +12316,17 @@ async function resetDailyGameIfNeeded() {
     'Daily reset registered players'
   );
 
+  // Yesterday's captains are already cleared: deleting yesterday's roster rows empties teams.captain_id
+  // (database rule ON DELETE SET NULL). Do NOT clear captain_id here, or a phone opening at 8 AM would
+  // wipe the captains the admin picked at 7:45. Only reset rosters that were submitted before today.
   await db(
     window.supabaseClient
       .from('teams')
       .update({
-        captain_id: null,
         roster_submitted: false,
         roster_submitted_at: null
       })
-      .not('id', 'is', null),
+      .or(`roster_submitted_at.is.null,roster_submitted_at.lt."${startOfToday.toISOString()}"`),
     'Daily reset teams'
   );
 
@@ -12548,5 +12554,6 @@ async function resetDailyGameIfNeeded() {
   </script>
   <script src="mgc-accounts.js"></script>
   <script src="mgc-registration.js"></script>
+  <script src="mgc-captains.js"></script>
 </body>
 </html>

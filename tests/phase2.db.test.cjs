@@ -494,7 +494,10 @@ test('a roster reset cannot delete permanent profiles', async () => {
       from pg_constraint
      where confrelid = 'public.players'::regclass
        and contype = 'f'`)).rows;
-  assert.equal(fks.length, 0, 'no table should cascade from a delete of daily players');
+  // Only production's teams.captain_id points at players, and it just clears the captain slot (SET NULL).
+  const other = fks.filter(f => !/^teams_captain_id_fkey$/.test(f.conname));
+  assert.equal(other.length, 0, 'no table should cascade from a delete of daily players');
+  for (const f of fks) assert.match(f.d, /ON DELETE SET NULL/, f.conname);
 
   // The front end never deletes league_players on reset; if someone tried, history/links would be blocked.
   await assert.rejects(pg.run(db, 'service', `delete from public.league_players where id = $1`, [LP[0].id]), /cannot be deleted/);

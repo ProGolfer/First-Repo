@@ -13,6 +13,7 @@ Apply in filename order, one at a time, only with Gabe's OK.
 | `20261118120200_phase2_profile_functions.sql` | Sign-in-only functions: `my_golfer_profile`, `check_profile_name`, `create_my_profile`, `claim_legacy_profile`, `admin_list_profiles`, `admin_unlink_profile`, `admin_relink_profile` (+ helpers). | no |
 | `20261118184500_phase2_suggest_similar_names.sql` | APPLIED. "Did you mean …?" look-alike name check. | no |
 | `20261127120000_phase3_register_today.sql` | APPLIED 2026-11-27. New tables `registration_windows` (open/lock time per golf date, default 6:00–9:30 ET) and `registration_log`; both RLS-locked. Sign-in-only functions `registration_status`, `register_for_today`, `unregister_for_today`, admin-only `admin_set_registration_window`. Adds the signed-in golfer to `players` as `approved` (no team); old-form golfers stay `pending`. When an admin changes today's times it also writes them into `settings` (key `app`) so the old screens match. | adds rows only when golfers register; never edits scores or history |
+| `20261127140000_phase4_admins_captains.sql` | NOT APPLIED. New tables `league_owners` (filled with whoever is admin at install = Gabe; owner can never lose admin or be unlinked), `daily_captains` (captain per golf date + team, kept forever), `admin_audit_log`; all RLS-locked. Safety trigger on `golfer_accounts` (owner + last admin protected on every path). Trigger on `teams.captain_id` records every captain change, never blocks it. Functions `admin_set_admin`, `admin_captain_board`, `admin_assign_captain`, `my_captain_today`. | no existing rows edited |
 
 `seed/admin-gabe-after-claim.sql` is NOT a migration. Run it by hand once, after Gabe has signed in and linked "Gabe".
 
@@ -20,6 +21,12 @@ Apply in filename order, one at a time, only with Gabe's OK.
 
 ## Undo (only if ever needed; removes new objects only, never league data)
 ```sql
+-- Phase 4
+drop trigger if exists teams_record_captain_trg on public.teams;
+drop trigger if exists golfer_accounts_protect_admins_trg on public.golfer_accounts;
+drop function if exists public.my_captain_today(), public.admin_assign_captain(integer, uuid), public.admin_captain_board(),
+  public.admin_set_admin(uuid, boolean), public.teams_record_captain(), public.golfer_accounts_protect_admins();
+drop table if exists public.admin_audit_log, public.daily_captains, public.league_owners;
 -- Phase 3
 drop function if exists public.admin_set_registration_window(time, time, boolean, date), public.unregister_for_today(),
   public.register_for_today(), public.registration_status(), public._todays_player_row(uuid, uuid),
@@ -40,4 +47,4 @@ drop table if exists public.profile_claim_log, public.golfer_accounts;
 See the Phase 2 report: Site URL, Redirect URLs, email provider/SMTP, email template.
 
 ## Tests
-`cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only. 79 tests as of Phase 3.
+`cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only. 98 tests as of Phase 4.

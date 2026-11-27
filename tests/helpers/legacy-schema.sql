@@ -57,3 +57,12 @@ create table public.settings (
 alter table public.settings enable row level security;
 create policy "open settings" on public.settings for all using (true) with check (true);
 insert into public.settings (key) values ('app');
+-- teams (8 permanent rows in production; captain_id points at that day's players row) — open to anon like production.
+create table public.teams (
+  id serial primary key, team_number integer not null unique, captain_id uuid references public.players(id) on delete set null,
+  created_at timestamptz not null default now(), team_name text, team_score integer, score_submitted_at timestamptz,
+  front_score integer, back_score integer, roster_submitted boolean not null default false, roster_submitted_at timestamptz
+);
+alter table public.teams enable row level security;
+create policy "open teams" on public.teams for all using (true) with check (true);
+insert into public.teams (team_number) select g from generate_series(1, 8) g;
