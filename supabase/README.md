@@ -1,6 +1,7 @@
 # Supabase — Money Game Central
 
-**Nothing in `supabase/migrations/` has been applied to the live project except the one marked ALREADY APPLIED.**
+**Applied to the live project:** `add_players_auth_user_id` (2026-11-11) and the four Phase 2 files (2026-11-18).
+**NOT applied:** `20261127120000_phase3_register_today.sql` (Phase 3) — waiting for Gabe's OK.
 Apply in filename order, one at a time, only with Gabe's OK.
 
 | File | What it does | Touches existing data? |
@@ -9,6 +10,8 @@ Apply in filename order, one at a time, only with Gabe's OK.
 | `20261118120000_phase2_golfer_accounts.sql` | New tables `golfer_accounts` (sign-in ↔ golfer link, admin flag) and `profile_claim_log`; both RLS-locked. A guard that stops a golfer with rounds or a sign-in link from being deleted. | no |
 | `20261118120100_phase2_player_profiles_fk.sql` | `player_profiles.player_id` now points at the permanent `league_players` instead of the nightly `players` table. Table has 0 rows. | no |
 | `20261118120200_phase2_profile_functions.sql` | Sign-in-only functions: `my_golfer_profile`, `check_profile_name`, `create_my_profile`, `claim_legacy_profile`, `admin_list_profiles`, `admin_unlink_profile`, `admin_relink_profile` (+ helpers). | no |
+| `20261118184500_phase2_suggest_similar_names.sql` | APPLIED. "Did you mean …?" look-alike name check. | no |
+| `20261127120000_phase3_register_today.sql` | NOT APPLIED. New tables `registration_windows` (open/lock time per golf date, default 6:00–9:30 ET) and `registration_log`; both RLS-locked. Sign-in-only functions `registration_status`, `register_for_today`, `unregister_for_today`, admin-only `admin_set_registration_window`. Adds the golfer to `players` as `pending`, same as the old form. When an admin changes today's times it also writes them into `settings` (key `app`) so the old screens match. | adds rows only when golfers register; never edits scores or history |
 
 `seed/admin-gabe-after-claim.sql` is NOT a migration. Run it by hand once, after Gabe has signed in and linked "Gabe".
 
@@ -16,6 +19,12 @@ Apply in filename order, one at a time, only with Gabe's OK.
 
 ## Undo (only if ever needed; removes new objects only, never league data)
 ```sql
+-- Phase 3
+drop function if exists public.admin_set_registration_window(time, time, boolean, date), public.unregister_for_today(),
+  public.register_for_today(), public.registration_status(), public._todays_player_row(uuid, uuid),
+  public._registration_state(date), public._registration_window(date), public.mgc_golf_date(), public._mgc_now();
+drop table if exists public.registration_log, public.registration_windows;
+-- Phase 2
 drop function if exists public.admin_relink_profile(uuid, text), public.admin_unlink_profile(uuid), public.admin_list_profiles(),
   public.claim_legacy_profile(text), public.create_my_profile(text), public.check_profile_name(text), public.my_golfer_profile(),
   public._profile_json(uuid), public._require_signed_in(), public.is_golfer_admin(), public.current_golfer_id(), public.norm_golfer_name(text);
@@ -30,4 +39,4 @@ drop table if exists public.profile_claim_log, public.golfer_accounts;
 See the Phase 2 report: Site URL, Redirect URLs, email provider/SMTP, email template.
 
 ## Tests
-`cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only.
+`cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only. 79 tests as of Phase 3.

@@ -161,7 +161,13 @@
       else state.message = friendly(err);
     }
     render();
+    refreshRegistration();
     return state.account;
+  }
+
+  // Phase 3: let the "Register to Play Today" card follow the sign-in state (never blocks the app).
+  function refreshRegistration() {
+    try { if (root.MGCRegistration) Promise.resolve(root.MGCRegistration.refresh()).catch(() => {}); } catch (_) {}
   }
 
   async function init() {
@@ -181,7 +187,7 @@
       client().auth.onAuthStateChange((event, session) => {
         const had = !!state.session;
         state.session = session || null;
-        if (event === 'SIGNED_OUT') { state.account = null; state.claim = null; state.step = 'signin'; render(); return; }
+        if (event === 'SIGNED_OUT') { state.account = null; state.claim = null; state.step = 'signin'; render(); refreshRegistration(); return; }
         if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED')) {
           // Defer: supabase-js must not be re-entered from inside its own auth callback.
           setTimeout(async () => {

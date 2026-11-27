@@ -46,3 +46,14 @@ create policy "Profiles are publicly readable" on public.player_profiles for sel
 create policy "Profiles can be created" on public.player_profiles for insert with check (true);
 create policy "Profiles can be updated" on public.player_profiles for update using (true) with check (true);
 -- game_history has RLS OFF in production; anon has full privileges (default grants above).
+-- settings (one row, key 'app') — production columns the app reads for registration; open to anon like production.
+create table public.settings (
+  key text primary key, value text, updated_at timestamptz default now(),
+  cutoff_time text default '09:30', game_ended boolean default false, game_started boolean default false,
+  open_time text default '06:00', registration_closed boolean default false,
+  registration_open text, registration_close text, registration_force_closed boolean default false,
+  team_mode text not null default 'auto', num_teams integer not null default 4, teams_submitted boolean not null default false
+);
+alter table public.settings enable row level security;
+create policy "open settings" on public.settings for all using (true) with check (true);
+insert into public.settings (key) values ('app');

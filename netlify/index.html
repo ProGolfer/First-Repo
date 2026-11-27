@@ -3345,6 +3345,7 @@
         </div>
       </div>
       <div id="account-banner"></div>
+      <div id="mgc-register-today"></div>
 
       <div class="saturday-hero-row">
         <div id="event-status-dashboard" class="event-status-panel">
@@ -4227,6 +4228,7 @@
               </div>
               <button class="btn btn-primary" onclick="saveSettings()">Save Times</button>
               <button class="btn btn-warning" id="toggle-registration-btn" onclick="toggleRegistration()">Reopen Registration</button>
+              <div id="mgc-admin-registration"></div>
             </div>
           </div>
 
@@ -5386,6 +5388,8 @@
           draft_default_first_team: Number(settingsRow.draft_default_first_team || appState.settings.draft_default_first_team || 1),
           draft_default_custom_sequence: settingsRow.draft_default_custom_sequence || ''
         };
+
+        if (window.MGCRegistration) MGCRegistration.mirrorToApp();   // signed-in: show the server's open/lock time
 
         appState.teamMode = appState.settings.team_mode || 'auto';
         appState.numTeams = Number(appState.settings.num_teams || 4);
@@ -6796,6 +6800,8 @@ function getMyPlayerName() {
 
 
     async function registerPlayer(){
+      // Signed-in golfers register through the server (it enforces the open/lock time). Others use the form below.
+      if (window.MGCRegistration && MGCRegistration.canHandle()) { await MGCRegistration.register(); showView('view-home'); return; }
       try {
         const name = (window.MGCAccounts && MGCAccounts.isLinked()) ? MGCAccounts.accountName() : document.getElementById('reg-name').value.trim();
 
@@ -11195,6 +11201,7 @@ async function toggleCaptain(id, makeCaptain) {
           };
         }
 
+        if (window.MGCRegistration) await MGCRegistration.syncFromAdmin(openTime, cutoffTime);
         renderHome();
         updateSettingsView();
         alert('Saved!');
@@ -11241,6 +11248,7 @@ async function toggleCaptain(id, makeCaptain) {
         if (result.data?.[0]) {
           appState.settings = { ...appState.settings, ...result.data[0] };
         }
+        if (window.MGCRegistration) await MGCRegistration.syncFromAdmin(null, null, nextState);
         renderHome();
         renderAdminPlayers();
         updateSettingsView();
@@ -12293,11 +12301,14 @@ async function resetDailyGameIfNeeded() {
 
   // Today's registration table must start empty. Updating team/captain fields
   // was not enough because yesterday's registered names remained in players.
+  // Only clear rows registered BEFORE today: a phone opening the app for the first time at 8 AM
+  // must not wipe golfers who already registered at 6 AM.
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
   await db(
     window.supabaseClient
       .from('players')
       .delete()
-      .not('id', 'is', null),
+      .lt('registered_at', startOfToday.toISOString()),
     'Daily reset registered players'
   );
 
@@ -12536,5 +12547,6 @@ async function resetDailyGameIfNeeded() {
     window.addEventListener('load', initApp);
   </script>
   <script src="mgc-accounts.js"></script>
+  <script src="mgc-registration.js"></script>
 </body>
 </html>
