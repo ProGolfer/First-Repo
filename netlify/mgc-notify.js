@@ -440,6 +440,7 @@
   @media (min-width:761px){.mgc-ann-sheet{align-items:center}.mgc-ann-sheet-card{border-radius:22px}}
   #mgc-turn-host{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9999;display:none;padding:0 12px;pointer-events:none}
   #mgc-turn-host.show{display:block}
+  @media (min-width:900px){#mgc-turn-host{left:auto;right:24px;top:16px;width:min(540px,calc(100vw - 320px));padding:0}}
   .mgc-turn{pointer-events:auto;max-width:560px;margin:0 auto;display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;
     padding:14px 12px 14px 14px;border-radius:20px;border:2px solid #f6d98b;color:#fff;
     background:linear-gradient(135deg,#7a5a12,#b8892f 55%,#e9c46a);box-shadow:0 18px 40px -12px rgba(233,196,106,.75);

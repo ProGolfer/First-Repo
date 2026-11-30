@@ -519,3 +519,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--m
 .notification-panel .btn-row .btn { width: 100%; padding: 11px 10px; font-size: 13px; }
 .notification-panel .btn-warning { background: rgba(14, 30, 22, .85); color: var(--mgc-text); border: 1px solid var(--mgc-line); }
 @media (min-width: 1100px) { .notification-panel { right: max(24px, calc((100vw - var(--mgc-rail-w) - 1180px) / 2 + 24px)); top: 92px; } }
+
+/* Captains Only: disabled buttons ("Wait", Submit before the roster is full) must look disabled */
+#view-captain-teams .btn:disabled,#view-captain-teams button[disabled]{opacity:.42;filter:grayscale(.75);box-shadow:none;cursor:not-allowed;transform:none}

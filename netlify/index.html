@@ -3578,7 +3578,7 @@
       <div class="dashboard-panel">
         <div class="players-header">
           <h3>Team Selection</h3>
-          <span class="players-count">Locked</span>
+          <span class="players-count" id="captain-lock-badge">Locked</span>
         </div>
         <p style="color:#a8b4c5;font-weight:800;margin-top:8px;line-height:1.45;">
           Captains Only unlocks by QR code or Admin Override. Captains add available players to their assigned team.
@@ -7953,6 +7953,8 @@ function renderCaptainTeamsPage() {
   const submitStatus = document.getElementById('captain-submit-team-status');
 
   if (count) count.textContent = availablePlayers.length;
+  const lockBadge = document.getElementById('captain-lock-badge');
+  if (lockBadge) lockBadge.textContent = canAccessCaptainPage() ? '🔓 Unlocked' : '🔒 Locked';
   if (!list) return;
 
   if (!activeTeams.length) {
