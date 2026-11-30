@@ -246,7 +246,7 @@
     if (kind === 'blocked') return '<div class="mgc-alerts">' + head('Alerts are blocked', 'This phone said no earlier. To allow them: browser menu → Settings → Site settings → Notifications → allow this site.') +
       '<div class="mgc-alerts-actions">' + later + '</div></div>';
     if (kind === 'on') return '<div class="mgc-alerts on">' + head('Alerts are on ✅', 'You’ll get announcements on this phone, even when the app is closed.') + '</div>';
-    return '<div class="mgc-alerts">' + head('Turn on alerts', 'Get league announcements' + (isAdmin() ? ' and new registrations' : '') + ' on this phone, even when the app is closed.') +
+    return '<div class="mgc-alerts">' + head('Turn on alerts', 'Get announcements, "you\'re captain" and a buzz when it\'s your turn to pick' + (isAdmin() ? ', plus new registrations,' : '') + ' on this phone, even when the app is closed.') +
       '<div class="mgc-alerts-actions"><button type="button" class="mgc-alerts-btn" onclick="MGCNotify.enablePush()"' + (state.push.busy ? ' disabled' : '') + '>' +
       (state.push.busy ? 'Turning on…' : 'Turn on alerts') + '</button>' + later + '</div>' + msg + '</div>';
   }
@@ -267,13 +267,143 @@
   async function handleLink(href) {
     let u; try { u = new URL(href, root.location.origin); } catch (_) { return; }
     const aid = u.searchParams.get('announcement'); const nid = u.searchParams.get('notification');
+    const open = u.searchParams.get('open');
     if (!aid && !nid) return;
     if (nid) await markRead(nid);
-    if (aid) {
+    if (open === 'draft') {
+      for (let i = 0; i < 20 && !((appStateRef() || {}).players || []).length; i++) await new Promise(r => setTimeout(r, 250));
+      openDraft();
+    } else if (open === 'scorecard' && g('showView')) {
+      g('showView')('view-game');
+    } else if (aid) {
       for (let i = 0; i < 20 && !((appStateRef() || {}).announcements || []).length; i++) await new Promise(r => setTimeout(r, 250));
       openAnnouncement(aid);
     } else if (typeof root.toggleNotificationCenter === 'function') root.toggleNotificationCenter(true);
     try { root.history.replaceState(null, '', u.pathname); } catch (_) {}
+  }
+
+  // ---- targeted alerts: "your turn to pick" (Phase 5c) -----------------------------------------------------------
+  // How turn detection works: the draft order is built in the browser (buildSharedDraftOrder) and the pick number is
+  // simply how many non-captain players are already on a team. Every time the app reloads shared data (realtime or the
+  // 15-second sync) we look at who is on the clock. (1) If it's THIS device's captain, show a banner + vibrate + beep,
+  // once per pick. (2) A signed-in captain/admin device tells the server once per pick (notify_draft_turn); the server
+  // re-counts the picks, keeps one alert per pick number per day and sends it only to that captain (bell + phone).
+  const DRAFT_VIBRATE = [300, 120, 300, 120, 700];
+  const turn = { shownKey: null, sentKeys: {}, serverOff: false, hidden: false };
+  const g = name => (typeof root[name] === 'function' ? root[name] : null);
+
+  function draftSnapshot() {
+    try {
+      const slotFn = g('getCurrentDraftSlot'), pickedFn = g('getDraftPickedPlayers');
+      if (!slotFn || !pickedFn) return null;
+      const st = appStateRef() || {};
+      if (st.teamsSubmitted) return null;
+      const slot = slotFn();
+      if (!slot) return null;
+      const pickIndex = pickedFn().length;
+      const today = g('getTodayKey') ? g('getTodayKey')() : new Date().toISOString().slice(0, 10);
+      return { teamId: String(slot.teamId), pickIndex, round: slot.round, today };
+    } catch (_) { return null; }
+  }
+
+  // The team this device captains today (captain QR scanned, or my own player row is a captain), else null.
+  // Admin "override" does not count: that is not anyone's turn.
+  function myCaptainTeam() {
+    try {
+      const team = g('getCaptainDraftTeam') && g('getCaptainDraftTeam')();
+      if (!team) return null;
+      if (g('getCaptainAccessTeam') && g('getCaptainAccessTeam')()) return team;
+      const me = (g('getCaptainAccessPlayer') && g('getCaptainAccessPlayer')()) || (g('getMyPlayer') && g('getMyPlayer')());
+      if (!me) return null;
+      return ((g('isCaptainPlayer') && g('isCaptainPlayer')(me)) || String(team.captain_id || '') === String(me.id)) ? team : null;
+    } catch (_) { return null; }
+  }
+  function isMyTurn(snap) { const t = myCaptainTeam(); return !!(snap && t && String(t.id) === snap.teamId); }
+
+  function beep() {
+    try {
+      const AC = root.AudioContext || root.webkitAudioContext; if (!AC) return;
+      const ctx = turn.audio || (turn.audio = new AC());
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+      [0, 0.22].forEach((t, i) => {
+        const o = ctx.createOscillator(), v = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = i ? 988 : 784;
+        v.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+        v.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+        v.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.2);
+        o.connect(v); v.connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.22);
+      });
+    } catch (_) {}
+  }
+
+  function turnBannerHtml(snap) {
+    let teamName = 'your team';
+    try { teamName = (g('getTeamName') && g('getTeamName')(snap.teamId)) || teamName; } catch (_) {}
+    return `<div class="mgc-turn" role="alert" aria-live="assertive">
+      <div class="mgc-turn-icon">⏰</div>
+      <div class="mgc-turn-text"><div class="mgc-turn-kicker">You're on the clock</div>
+        <div class="mgc-turn-title">Your turn to pick!</div>
+        <div class="mgc-turn-sub">${esc(teamName)} · pick #${snap.pickIndex + 1}</div></div>
+      <button type="button" class="mgc-turn-go" onclick="MGCNotify.openDraft()">Pick now →</button>
+      <button type="button" class="mgc-turn-x" aria-label="Hide" onclick="MGCNotify.hideTurnBanner()">✕</button>
+    </div>`;
+  }
+
+  function showTurnBanner(snap, alertNow) {
+    if (!doc || !doc.body) return;
+    let host = el('mgc-turn-host');
+    if (!host) { host = doc.createElement('div'); host.id = 'mgc-turn-host'; doc.body.appendChild(host); }
+    host.innerHTML = turnBannerHtml(snap);
+    host.className = 'show';
+    if (alertNow) {
+      try { if (nav() && typeof nav().vibrate === 'function') nav().vibrate(DRAFT_VIBRATE); } catch (_) {}
+      beep();
+    }
+  }
+  function hideTurnBanner() { const host = el('mgc-turn-host'); if (host) { host.className = ''; host.innerHTML = ''; } turn.hidden = true; }
+  function openDraft() {
+    hideTurnBanner();
+    try { if (typeof root.toggleNotificationCenter === 'function') root.toggleNotificationCenter(false); } catch (_) {}
+    // Team picks still need today's captain QR (or admin override) on this device, exactly as before.
+    if (g('canAccessCaptainPage') && !g('canAccessCaptainPage')()) {
+      if (g('showView')) g('showView')('view-home');
+      if (g('showToast')) g('showToast')('⏰ Team picks', 'Scan today\'s captain QR from the admin to open team picks on this phone.');
+      return;
+    }
+    if (g('showCaptainTeamsPage')) g('showCaptainTeamsPage')(); else if (g('showView')) g('showView')('view-captain-teams');
+  }
+
+  async function tellServer(snap) {
+    if (turn.serverOff || !serverMode()) return null;
+    const key = snap.today + ':' + snap.pickIndex;
+    if (turn.sentKeys[key]) return turn.sentKeys[key];
+    turn.sentKeys[key] = 'pending';
+    try {
+      const r = await rpc('notify_draft_turn', { p_team_id: Number(snap.teamId), p_pick_index: snap.pickIndex });
+      turn.sentKeys[key] = (r && r.reason) || 'done';
+    } catch (err) {
+      if (isMissingFunction(err)) turn.serverOff = true;                       // DB change not applied yet: in-app only
+      turn.sentKeys[key] = /not_allowed/.test(String(err && err.message)) ? 'not_allowed' : 'error';
+      if (turn.sentKeys[key] === 'error') delete turn.sentKeys[key];           // retry on the next sync
+    }
+    return turn.sentKeys[key];
+  }
+
+  // Called by index.html after every shared-data refresh. Never throws, never changes the draft.
+  async function checkDraftTurn() {
+    const snap = draftSnapshot();
+    const host = el('mgc-turn-host');
+    if (!snap) { if (host && host.className) hideTurnBanner(); turn.shownKey = null; return { state: 'idle' }; }
+    const mine = isMyTurn(snap);
+    const key = snap.today + ':' + snap.pickIndex + ':' + snap.teamId;
+    if (mine) {
+      if (turn.shownKey !== key) { turn.shownKey = key; turn.hidden = false; showTurnBanner(snap, true); }
+      else if (!turn.hidden && !(host && host.className)) showTurnBanner(snap, false);
+    } else if (host && host.className) { hideTurnBanner(); turn.hidden = false; }
+    // Only a captain or admin device may announce the turn on the server (the server checks this too).
+    const mayTell = isAdmin() || !!myCaptainTeam();
+    const server = mayTell ? await tellServer(snap) : null;
+    return { state: mine ? 'my_turn' : 'waiting', key, server };
   }
 
   const CSS = `
@@ -307,7 +437,24 @@
   .mgc-ann-tag{letter-spacing:.04em;text-transform:none;background:rgba(233,196,106,.12);border:1px solid rgba(233,196,106,.35);border-radius:999px;padding:3px 8px;color:#f6d98b}
   .mgc-ann-tag.hot{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.4);color:#fecaca}
   .mgc-ann-when{color:#93a69b;font-size:12.5px;margin-bottom:14px}
-  @media (min-width:761px){.mgc-ann-sheet{align-items:center}.mgc-ann-sheet-card{border-radius:22px}}`;
+  @media (min-width:761px){.mgc-ann-sheet{align-items:center}.mgc-ann-sheet-card{border-radius:22px}}
+  #mgc-turn-host{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9999;display:none;padding:0 12px;pointer-events:none}
+  #mgc-turn-host.show{display:block}
+  .mgc-turn{pointer-events:auto;max-width:560px;margin:0 auto;display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;
+    padding:14px 12px 14px 14px;border-radius:20px;border:2px solid #f6d98b;color:#fff;
+    background:linear-gradient(135deg,#7a5a12,#b8892f 55%,#e9c46a);box-shadow:0 18px 40px -12px rgba(233,196,106,.75);
+    animation:mgcTurnIn .35s ease-out, mgcTurnPulse 1.1s ease-in-out .35s 4}
+  .mgc-turn-icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:26px;background:rgba(6,19,13,.35);animation:mgcTurnShake .5s ease-in-out .3s 3}
+  .mgc-turn-kicker{font:800 10.5px/1 Inter,system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#1b1406;opacity:.85}
+  .mgc-turn-title{font:900 25px/1 'Barlow Condensed',system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:#0b0f0c;margin-top:3px}
+  .mgc-turn-sub{font-size:13px;color:#22180a;font-weight:700;margin-top:3px}
+  .mgc-turn-go{border:0;border-radius:14px;padding:11px 13px;font:800 14px/1 Inter,system-ui,sans-serif;background:#06130d;color:#f6d98b;cursor:pointer;white-space:nowrap}
+  .mgc-turn-x{border:0;background:transparent;color:#1b1406;font-size:16px;cursor:pointer;padding:6px}
+  @keyframes mgcTurnIn{from{transform:translateY(-30px);opacity:0}to{transform:none;opacity:1}}
+  @keyframes mgcTurnPulse{0%,100%{box-shadow:0 18px 40px -12px rgba(233,196,106,.75)}50%{box-shadow:0 0 0 6px rgba(246,217,139,.45),0 18px 50px -8px rgba(233,196,106,.95)}}
+  @keyframes mgcTurnShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+  .mgc-for-me{display:inline-block;margin:0 0 4px;font:800 10px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;
+    color:#0b0f0c;background:#e9c46a;border-radius:999px;padding:4px 7px}`;
 
   function init() {
     if (doc && doc.head && !el('mgc-notify-css')) {
@@ -329,7 +476,8 @@
     state: () => state, fetchList, markRead, clearOne, markAllRead, clearAll, serverMode,
     saveAnnouncement, setPinned, deleteAnnouncement, openAnnouncement, closeAnnouncement,
     refresh: refreshPush, render, enablePush, disablePush, snooze, handleLink,
-    _html: { card: cardHtml, cardState, pushRow: pushRowHtml, sheet: sheetHtml }
+    checkDraftTurn, openDraft, hideTurnBanner, DRAFT_VIBRATE,
+    _html: { card: cardHtml, cardState, pushRow: pushRowHtml, sheet: sheetHtml, turnBanner: turnBannerHtml }, _turn: turn
   };
   root.MGCNotify = api;
   if (typeof root.addEventListener === 'function') {

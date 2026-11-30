@@ -12,7 +12,11 @@ self.addEventListener('push', event => {
     tag: d.tag || 'money-game-central',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    data: { url: d.url || '/' }
+    data: { url: d.url || '/' },
+    // "Your turn to pick": buzz pattern + stays until tapped (Android Chrome). iPhone ignores these two.
+    ...(Array.isArray(d.vibrate) ? { vibrate: d.vibrate } : {}),
+    ...(d.requireInteraction ? { requireInteraction: true } : {}),
+    ...(d.renotify ? { renotify: true } : {})
   }));
 });
 

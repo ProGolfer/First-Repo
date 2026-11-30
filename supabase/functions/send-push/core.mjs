@@ -11,15 +11,24 @@ export function safeEqual(a, b) {
   return diff === 0 && x.length > 0;
 }
 
-// What the phone shows. Tapping it opens the app at the announcement (or the bell).
+// Targeted alerts: where tapping goes, and how loud. "Your turn to pick" buzzes in a long pattern and stays on screen
+// until tapped (Android Chrome; iPhone ignores custom vibration and requireInteraction).
+export const DRAFT_VIBRATE = [300, 120, 300, 120, 700];
+const OPEN_FOR = { captain: 'draft', draft_turn: 'draft', scorekeeper: 'scorecard' };
+
+// What the phone shows. Tapping it opens the app at the announcement, the team picks, the scorecard, or the bell.
 export function buildPayload(n) {
   const text = String(n.message || '').replace(/\s+/g, ' ').trim();
+  const open = OPEN_FOR[n.type];
   const url = n.announcement_id ? `/?announcement=${encodeURIComponent(n.announcement_id)}&notification=${encodeURIComponent(n.id)}`
-                                : `/?notification=${encodeURIComponent(n.id)}`;
+            : open ? `/?notification=${encodeURIComponent(n.id)}&open=${open}`
+                   : `/?notification=${encodeURIComponent(n.id)}`;
+  const loud = n.type === 'draft_turn';
   return {
+    ...(loud ? { vibrate: DRAFT_VIBRATE, requireInteraction: true, renotify: true } : {}),
     title: String(n.title || 'Money Game Central').slice(0, 80),
     body: text.length > MAX_BODY ? text.slice(0, MAX_BODY - 1) + '…' : text,
-    tag: 'mgc-' + n.id,
+    tag: n.type === 'draft_turn' ? 'mgc-draft-turn' : 'mgc-' + n.id,
     url,
     notification_id: n.id,
     announcement_id: n.announcement_id || null,
@@ -41,12 +50,15 @@ export async function handlePush({ body, secretHeader, env, rpc, send }) {
 
   const targets = await rpc('push_targets', { p_notification_id: id });
   if (!targets?.notification) return { status: 200, json: { sent: 0, gone: 0, failed: 0, skipped: 'no_such_notification' } };
-  const payload = JSON.stringify(buildPayload(targets.notification));
+  const built = buildPayload(targets.notification);
+  const payload = JSON.stringify(built);
+  // a turn alert is useless once the pick is made: drop it if the phone can't get it within 10 minutes
+  const ttl = built.type === 'draft_turn' ? 600 : 6 * 3600;
   const result = { sent: 0, gone: 0, failed: 0 };
   for (const s of targets.subscriptions || []) {
     let outcome = 'ok';
     try {
-      await send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 6 * 3600, urgency: 'high' });
+      await send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: ttl, urgency: 'high' });
       result.sent++;
     } catch (err) {
       const code = Number(err?.statusCode);

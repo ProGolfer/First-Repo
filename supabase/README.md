@@ -71,3 +71,15 @@ Go-live order (each step needs Gabe's OK):
 3. `supabase functions deploy send-push --no-verify-jwt`.
 4. Enable pg_net; add Vault secrets `mgc_push_function_url` and `mgc_push_webhook_secret`; apply phase5b.
 5. Deploy the site (netlify/mgc-push-config.js holds the matching PUBLIC key).
+
+## Phase 5c — targeted ("just for you") notifications (NOT APPLIED — waiting for Gabe's OK)
+File: `migrations/20261130173000_phase5c_targeted_notifications.sql` (needs the Phase 5 file, which is live).
+- New nullable `notifications.target_league_player_id`; target `'player'` = only that golfer (bell + phone).
+- 👑 captain: trigger on `daily_captains` (any screen that sets a captain). One alert per golfer/team/day. Never blocks.
+- ⏰ draft_turn: `notify_draft_turn(team_id, pick_index)` called by signed-in captain/admin devices. Server re-counts picks,
+  one alert per pick per day, skips when the same captain picks twice in a row. Phone alert buzzes + stays on screen
+  (Android Chrome); TTL 10 min.
+- 📝 scorekeeper: `_notify_scorekeeper(...)` hook only — no scorekeeper field exists yet; the scorekeeping phase calls it.
+- New private table `notification_dedupe` (RLS on, no grants). Replaces `my_notifications`, `_my_visible_notification`,
+  `push_targets` (same signatures). Undo SQL at the bottom of the file.
+- In-app "Your turn to pick!" banner + vibration + beep works without this migration (browser only).

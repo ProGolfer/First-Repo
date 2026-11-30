@@ -4780,7 +4780,8 @@
         target: row?.target || 'admin',
         createdAt: row?.created_at || row?.createdAt || new Date().toISOString(),
         read: !!(row?.is_read ?? row?.read),
-        announcementId: row?.announcement_id ?? row?.announcementId ?? null
+        announcementId: row?.announcement_id ?? row?.announcementId ?? null,
+        forMe: !!(row?.for_me ?? row?.forMe ?? (row?.target === 'player'))
       };
     }
 
@@ -5130,10 +5131,13 @@
         <div class="notification-item ${n.read ? 'read' : 'unread'}" onclick="markNotificationRead('${escapeHtml(String(n.id))}')">
           <div><div class="notification-dot"></div></div>
           <div>
+            ${n.forMe ? '<span class="mgc-for-me">Just for you</span>' : ''}
             <div class="notification-title">${escapeHtml(n.title)}</div>
             <div class="notification-message">${escapeHtml(n.message)}</div>
             <div class="notification-time">${timeAgo(n.createdAt)}</div>
             ${n.announcementId ? '<span class="mgc-open-link">Open announcement →</span>' : ''}
+            ${(n.type === 'captain' || n.type === 'draft_turn') ? '<span class="mgc-open-link">Open team picks →</span>' : ''}
+            ${n.type === 'scorekeeper' ? '<span class="mgc-open-link">Open Live Scorecard →</span>' : ''}
           </div>
         </div>
       `).join('');
@@ -5167,6 +5171,11 @@
       if (item?.announcementId && window.MGCNotify) {
         toggleNotificationCenter(false);
         window.MGCNotify.openAnnouncement(item.announcementId);
+      } else if ((item?.type === 'captain' || item?.type === 'draft_turn') && window.MGCNotify) {
+        window.MGCNotify.openDraft();
+      } else if (item?.type === 'scorekeeper') {
+        toggleNotificationCenter(false);
+        showView('view-game');
       }
     }
 
@@ -5483,6 +5492,8 @@
       renderMoneyGameCentral();
       renderNotificationCenter();
       updateNotificationBadge();
+      // Phase 5c: "your turn to pick" banner / vibration on the captain's device + one targeted alert per pick.
+      try { window.MGCNotify?.checkDraftTurn?.(); } catch (_) {}
     }
 
 
