@@ -76,3 +76,15 @@ test('Draft order and pick logic are byte-for-byte what they were', () => {
     PINNED);
 });
 const PINNED = require('./picking-hashes.json');
+
+test('Picks so far: database pick time (picked_at) wins over what this device saw', () => {
+  const a = app();
+  pick(a, 'gA', 1); pick(a, 'gD', 1);
+  a.run('getPicksSoFar()');                                  // device "saw" A and D at the same moment, A first by id
+  const P = id => a.ctx.appState.players.find(p => p.id === id);
+  P('gA').picked_at = '2026-11-28T13:20:00Z'; P('gD').picked_at = '2026-11-28T13:05:00Z';
+  pick(a, 'gB', 2); P('gB').picked_at = '2026-11-28T13:10:00Z';
+  const r = J(a.run('getPicksSoFar()'));
+  // order T1, T2, T3, T1...: Team 1's first pick is D (earlier picked_at), second is A
+  assert.deepEqual(r.picks.map(p => [p.number, p.teamId, p.name]), [[1, '1', 'Golfer D'], [2, '2', 'Golfer B'], [3, '1', 'Golfer A']]);
+});

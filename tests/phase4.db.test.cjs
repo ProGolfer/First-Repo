@@ -228,7 +228,7 @@ test('P4: the migration does not change any existing row and re-running is harml
   await db.query(`update public.golfer_accounts set is_admin = true`);
   await db.query(`insert into public.players (name, status, team, is_captain) values ('Fake Today', 'approved', 1, true)`);
   await db.query(`update public.teams set captain_id = (select id from public.players limit 1) where team_number = 1`);
-  const snap = async () => JSON.stringify((await db.query(`select (select json_agg(p order by id) from public.players p) a,
+  const snap = async () => JSON.stringify((await db.query(`select (select json_agg(to_jsonb(p) - 'picked_at' order by id) from public.players p) a,
     (select json_agg(t order by id) from public.teams t) b, (select json_agg(g) from public.golfer_accounts g) c, (select json_agg(s) from public.settings s) d`)).rows);
   const before = await snap(); const fp = await pg.legacyFingerprint(db);
   await pg.applyMigrations(db);

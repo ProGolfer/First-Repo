@@ -83,3 +83,7 @@ File: `migrations/20261130173000_phase5c_targeted_notifications.sql` (needs the 
 - New private table `notification_dedupe` (RLS on, no grants). Replaces `my_notifications`, `_my_visible_notification`,
   `push_targets` (same signatures). Undo SQL at the bottom of the file.
 - In-app "Your turn to pick!" banner + vibration + beep works without this migration (browser only).
+
+## players.picked_at (APPLIED live 2026-11-30 ~6:38 PM ET as 20261130233851; backup /workspace/mgc-private/backups/2026-11-30T183845-0500)
+File `migrations/20261130183000_players_picked_at.sql`: nullable `players.picked_at` + BEFORE trigger (team null→team sets it,
+team→null clears it, otherwise kept; errors swallowed so player writes are never blocked). Used only by "Picks so far".

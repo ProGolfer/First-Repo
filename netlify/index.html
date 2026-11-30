@@ -7934,8 +7934,9 @@ function getDraftTurnText() {
 }
 
 // ---- Picks so far (display only; derived from the same data the draft already uses) -------------------------------
-// Pick # and team come from the shared draft order. Which golfer was a team's 1st/2nd/... pick is taken from the order
-// this device saw them get picked (remembered for today), else registration time. Never changes the draft itself.
+// Pick # and team come from the shared draft order. Which golfer was a team's 1st/2nd/... pick comes from players.picked_at
+// (database pick time); if that's empty, the order this device saw them picked, else registration time.
+// Never changes the draft itself.
 function getDraftSeenMap() {
   const key = 'mgc_pick_seen_' + getTodayKey();
   let map = {};
@@ -7951,7 +7952,8 @@ function getPicksSoFar() {
   const now = Date.now();
   picked.forEach((p, i) => { if (!map[p.id]) { map[p.id] = now + i; changed = true; } });
   if (changed) { try { localStorage.setItem(key, JSON.stringify(map)); } catch (_) {} }
-  const seen = p => Number(map[p.id] || 0);
+  // picked_at (set by the database when a golfer joins a team) is exact; fall back to what this device saw.
+  const seen = p => { const t = p.picked_at ? Date.parse(p.picked_at) : NaN; return Number.isFinite(t) ? t : Number(map[p.id] || 0); };
   const byTeam = {};
   picked.slice()
     .sort((a, b) => seen(a) - seen(b) || new Date(a.registered_at || 0) - new Date(b.registered_at || 0) || String(a.id).localeCompare(String(b.id)))
