@@ -50,7 +50,9 @@ See the Phase 2 report: Site URL, Redirect URLs, email provider/SMTP, email temp
 ## Tests
 `cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only. 122 tests as of Phase 5.
 
-## Phase 5 — notifications, announcements, phone alerts (NOT APPLIED — waiting for Gabe's OK)
+## Phase 5 — notifications, announcements, phone alerts
+Status: step 1 APPLIED live 2026-11-30 ~5:18 PM ET as migration 20261130221833 (backup
+/workspace/mgc-private/backups/2026-11-30T171812-0500). Steps 2–5 still waiting for Gabe's OK.
 Files:
 - `migrations/20261130160000_phase5_notifications_push.sql` — additive: tables `announcements` (everyone reads, admins write via
   functions), `notification_reads`, `notification_state`, `push_subscriptions` (RLS on, no policies); nullable
@@ -63,9 +65,9 @@ Files:
 - `functions/send-push/` — Edge Function (index.ts + core.mjs). Deploy with `--no-verify-jwt`; it checks `x-mgc-push-secret`.
 
 Go-live order (each step needs Gabe's OK):
-1. Backup, then apply the Phase 5 migration (live DB change).
+1. ~~Backup, then apply the Phase 5 migration (live DB change).~~ Done 2026-11-30.
 2. `supabase secrets set VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT PUSH_WEBHOOK_SECRET` (values in
-   /workspace/mgc-private/push/vapid-keys.json on the box — never commit or print them). VAPID_SUBJECT = mailto:<league email>.
+   /workspace/mgc-private/push/vapid-keys.json on the box — never commit or print them). VAPID_SUBJECT = mailto:Shaft7727@yahoo.com (Gabe's choice).
 3. `supabase functions deploy send-push --no-verify-jwt`.
 4. Enable pg_net; add Vault secrets `mgc_push_function_url` and `mgc_push_webhook_secret`; apply phase5b.
 5. Deploy the site (netlify/mgc-push-config.js holds the matching PUBLIC key).
