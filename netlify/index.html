@@ -3283,6 +3283,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap">
   <link rel="stylesheet" href="mgc-theme.css">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#06130d">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Money Game">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
 </head>
 <body>
   <div class="container">
@@ -3298,8 +3305,9 @@
       <div id="notification-list"></div>
       <div class="btn-row" style="margin-top:12px;">
         <button class="btn btn-small btn-primary" onclick="markAllNotificationsRead()">Mark All Read</button>
-        <button class="btn btn-small btn-warning" onclick="clearReadNotifications()">Clear Read</button>
+        <button class="btn btn-small btn-warning" onclick="clearAllNotifications()">Clear All</button>
       </div>
+      <div id="mgc-push-row"></div>
     </div>
 
 
@@ -3405,6 +3413,7 @@
       </div>
       <div class="mgc-home-side">
         <div id="mgc-captain-today"></div>
+        <div id="mgc-alerts-card"></div>
         <div id="my-team-live-dashboard" class="saturday-card my-team-live-panel">
           <div class="players-header">
             <h3>🏌️ My Team</h3>
@@ -4067,7 +4076,7 @@
 
               <label style="display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-weight:900;">
                 <input type="checkbox" id="announcement-notify-input" checked style="width:20px;height:20px;">
-                Send notification when published
+                Notify every golfer (bell + phone alerts) when published
               </label>
 
               <div class="announcement-form-actions">
@@ -4668,6 +4677,8 @@
     const NOTIFICATIONS_ANNOUNCED_KEY = 'gmg_notifications_announced_remote_ids_v1';
     const ADMIN_DEVICE_KEY = 'gmg_admin_device';
     const NOTIFICATIONS_TABLE = 'notifications';
+    const NOTIFICATIONS_KEEP_DAYS = 14;   // older notifications are hidden from the bell (rows are never deleted)
+    const NOTIFICATIONS_CLEARED_BEFORE_KEY = 'gmg_notifications_cleared_before_v1';
 
     const ADMIN_DEVICE_ID_KEY = 'gmg_admin_device_id';
 
@@ -4768,7 +4779,8 @@
         message: row?.message || row?.content || '',
         target: row?.target || 'admin',
         createdAt: row?.created_at || row?.createdAt || new Date().toISOString(),
-        read: !!(row?.is_read ?? row?.read)
+        read: !!(row?.is_read ?? row?.read),
+        announcementId: row?.announcement_id ?? row?.announcementId ?? null
       };
     }
 
@@ -4832,7 +4844,10 @@
       const hours = Math.floor(mins / 60);
       if (hours === 1) return '1 hour ago';
       if (hours < 24) return `${hours} hours ago`;
-      return new Date(ts).toLocaleString();
+      const days = Math.floor(hours / 24);
+      if (days === 1) return 'Yesterday';
+      if (days < 7) return `${days} days ago`;
+      return new Date(ts).toLocaleDateString([], { month:'short', day:'numeric' });
     }
 
     function playNotificationSound() {
@@ -4949,33 +4964,48 @@
         const readRemoteIds = getReadNotificationRemoteIds();
         const announcedRemoteIds = getAnnouncedNotificationRemoteIds();
 
-        const result = await window.supabaseClient
-          .from(NOTIFICATIONS_TABLE)
-          .select('*')
-          .in('target', ['admin', 'all'])
-          .order('created_at', { ascending: false })
-          .limit(100);
+        // Phase 5: signed-in golfers get their list (and read / cleared state) from the server, saved per golfer.
+        const serverItems = window.MGCNotify ? await window.MGCNotify.fetchList() : null;
+        let remoteList;
+        if (serverItems) {
+          remoteList = serverItems.map(normalizeNotification);
+        } else {
+          // Not signed in: per-device list. Golfer phones only get league-wide ('all') rows; admin devices also get
+          // admin rows. Anything older than NOTIFICATIONS_KEEP_DAYS is hidden (never deleted).
+          const targets = isAdminDevice() ? ['admin', 'all'] : ['all'];
+          const since = new Date(Date.now() - NOTIFICATIONS_KEEP_DAYS * 86400000).toISOString();
+          const result = await window.supabaseClient
+            .from(NOTIFICATIONS_TABLE)
+            .select('*')
+            .in('target', targets)
+            .gte('created_at', since)
+            .order('created_at', { ascending: false })
+            .limit(100);
 
-        if (result?.error) throw result.error;
+          if (result?.error) throw result.error;
 
-        const clearedRemoteIds = getClearedNotificationRemoteIds();
-        const remoteList = (result.data || [])
-          .map(row => {
-            const n = normalizeNotification(row);
-            // v1.2.8: read/cleared state is device-specific.
-            // Supabase stores the notification itself, but each phone/PC controls
-            // whether that notification is read or hidden on that device.
-            n.read = n.remoteId ? readRemoteIds.has(String(n.remoteId)) : !!n.read;
-            return n;
-          })
-          .filter(n => !n.remoteId || !clearedRemoteIds.has(String(n.remoteId)));
+          const clearedRemoteIds = getClearedNotificationRemoteIds();
+          const clearedBefore = Number(localStorage.getItem(getDeviceScopedKey(NOTIFICATIONS_CLEARED_BEFORE_KEY)) || 0);
+          remoteList = (result.data || [])
+            .map(row => {
+              const n = normalizeNotification(row);
+              // v1.2.8: read/cleared state is device-specific.
+              // Supabase stores the notification itself, but each phone/PC controls
+              // whether that notification is read or hidden on that device.
+              n.read = n.remoteId ? readRemoteIds.has(String(n.remoteId)) : !!n.read;
+              return n;
+            })
+            .filter(n => !n.remoteId || !clearedRemoteIds.has(String(n.remoteId)))
+            .filter(n => new Date(n.createdAt).getTime() > clearedBefore);
+        }
 
         const newRemoteItems = remoteList.filter(n =>
           n.remoteId &&
           !knownRemoteIds.has(String(n.remoteId)) &&
           !announcedRemoteIds.has(String(n.remoteId))
         );
-        const localOnly = before.filter(n => !n.remoteId);
+        const keepAfter = Date.now() - NOTIFICATIONS_KEEP_DAYS * 86400000;
+        const localOnly = before.filter(n => !n.remoteId && new Date(n.createdAt).getTime() > keepAfter);
 
         saveNotifications([...remoteList, ...localOnly]);
         notificationDbAvailable = true;
@@ -5093,16 +5123,17 @@
       if (!mount) return;
       const list = getNotifications();
       if (!list.length) {
-        mount.innerHTML = '<div class="empty-state">No notifications yet</div>';
+        mount.innerHTML = '<div class="empty-state">✅ You’re all caught up</div>';
         return;
       }
       mount.innerHTML = list.map(n => `
-        <div class="notification-item ${n.read ? 'read' : 'unread'}" onclick="markNotificationRead('${n.id}')">
+        <div class="notification-item ${n.read ? 'read' : 'unread'}" onclick="markNotificationRead('${escapeHtml(String(n.id))}')">
           <div><div class="notification-dot"></div></div>
           <div>
-            <div class="notification-title">${n.title}</div>
-            <div class="notification-message">${n.message}</div>
+            <div class="notification-title">${escapeHtml(n.title)}</div>
+            <div class="notification-message">${escapeHtml(n.message)}</div>
             <div class="notification-time">${timeAgo(n.createdAt)}</div>
+            ${n.announcementId ? '<span class="mgc-open-link">Open announcement →</span>' : ''}
           </div>
         </div>
       `).join('');
@@ -5132,6 +5163,11 @@
       saveNotifications(list.map(n => String(n.id) === String(id) ? { ...n, read: true } : n));
       renderNotificationCenter();
       updateNotificationBadge();
+      if (item?.remoteId && window.MGCNotify) window.MGCNotify.markRead(item.remoteId);
+      if (item?.announcementId && window.MGCNotify) {
+        toggleNotificationCenter(false);
+        window.MGCNotify.openAnnouncement(item.announcementId);
+      }
     }
 
     async function markAllNotificationsRead() {
@@ -5142,6 +5178,20 @@
       saveNotifications(list.map(n => ({ ...n, read: true })));
       renderNotificationCenter();
       updateNotificationBadge();
+      if (window.MGCNotify) await window.MGCNotify.markAllRead();
+    }
+
+    // Phase 5: Clear All hides every notification on this device (and, when signed in, on all of this golfer's devices).
+    async function clearAllNotifications() {
+      const list = getNotifications();
+      addReadNotificationRemoteIds(list.filter(n => n.remoteId).map(n => n.remoteId));
+      addClearedNotificationRemoteIds(list.filter(n => n.remoteId).map(n => n.remoteId));
+      try { localStorage.setItem(getDeviceScopedKey(NOTIFICATIONS_CLEARED_BEFORE_KEY), String(Date.now())); } catch (_) {}
+      saveNotifications([]);
+      if (window.MGCNotify) await window.MGCNotify.clearAll();
+      renderNotificationCenter();
+      updateNotificationBadge();
+      refreshNotificationDebugPanel();
     }
 
     async function clearReadNotifications() {
@@ -5643,8 +5693,13 @@
       try {
         if (status) status.textContent = editId ? 'Saving changes...' : 'Publishing...';
         if (appState.announcementsDbAvailable) {
-          await saveAnnouncementPayload(payload, editId);
-          if (shouldNotify) await createNotification('announcement', '📢 ' + title, message, { target:'all' });
+          const viaServer = window.MGCNotify ? await window.MGCNotify.saveAnnouncement(payload, editId, shouldNotify) : false;
+          if (!viaServer) {
+            await saveAnnouncementPayload(payload, editId);
+            if (shouldNotify) await createNotification('announcement', '📢 ' + title, message, { target:'all' });
+          } else if (shouldNotify) {
+            await syncNotificationsFromDb({ announceNew: false, force: true });
+          }
           await loadAnnouncements();
         } else {
           const list = getLocalAnnouncements();
@@ -5673,8 +5728,11 @@
       const nextPriority = a.priority === 'pinned' ? 'normal' : 'pinned';
       try {
         if (appState.announcementsDbAvailable && !String(id).startsWith('local-')) {
-          const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).update({ priority:nextPriority, pinned:nextPriority === 'pinned' }).eq('id', id);
-          if (result?.error) throw result.error;
+          const viaServer = window.MGCNotify ? await window.MGCNotify.setPinned(id, nextPriority === 'pinned') : false;
+          if (!viaServer) {
+            const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).update({ priority:nextPriority, pinned:nextPriority === 'pinned' }).eq('id', id);
+            if (result?.error) throw result.error;
+          }
           await loadAnnouncements();
         } else {
           const list = getLocalAnnouncements().map(x => String(x.id) === String(id) ? normalizeAnnouncement({ ...x, priority:nextPriority, pinned:nextPriority === 'pinned' }) : x);
@@ -5688,8 +5746,11 @@
       if (!confirm('Delete this announcement?')) return;
       try {
         if (appState.announcementsDbAvailable && !String(id).startsWith('local-')) {
-          const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).delete().eq('id', id);
-          if (result?.error) throw result.error;
+          const viaServer = window.MGCNotify ? await window.MGCNotify.deleteAnnouncement(id) : false;
+          if (!viaServer) {
+            const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).delete().eq('id', id);
+            if (result?.error) throw result.error;
+          }
           await loadAnnouncements();
         } else {
           const list = getLocalAnnouncements().filter(x => String(x.id) !== String(id));
@@ -12566,5 +12627,7 @@ async function resetDailyGameIfNeeded() {
   <script src="mgc-registration.js"></script>
   <script src="mgc-captains.js"></script>
 <script src="mgc-nav.js"></script>
+<script src="mgc-push-config.js"></script>
+<script src="mgc-notify.js"></script>
 </body>
 </html>

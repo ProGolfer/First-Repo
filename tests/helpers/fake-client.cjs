@@ -53,6 +53,8 @@ function makeBrowser(db, { origin = 'https://golf-money-game-live.netlify.app', 
     await new Promise(r => setTimeout(r, 20));
   }
   async function loginAs(email) { const u = await ensureUser(email); session = sessionFor(u); return u; }
+  // the same golfer signing in on another device (another fake browser)
+  function useUser(u) { users.set(u.email.toLowerCase(), u); session = sessionFor(u); return u; }
 
   const location = { origin, pathname, hash: '', search: '' };
   const win = {
@@ -85,7 +87,7 @@ function makeBrowser(db, { origin = 'https://golf-money-game-live.netlify.app', 
   function landFromAuthRedirect(hash) {
     location.hash = String(hash).startsWith('#') ? String(hash) : '#' + hash;
   }
-  return { win, client, els, store, calls, clickMagicLink, loginAs, ensureUser, landFromAuthRedirect };
+  return { win, client, els, store, calls, clickMagicLink, loginAs, useUser, ensureUser, landFromAuthRedirect };
 }
 
 // Load the REAL netlify/mgc-accounts.js into a fresh sandbox bound to this fake browser.

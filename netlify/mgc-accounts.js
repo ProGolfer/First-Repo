@@ -171,6 +171,9 @@
   function refreshRegistration() {
     try { if (root.MGCRegistration) Promise.resolve(root.MGCRegistration.refresh()).catch(() => {}); } catch (_) {}
     try { if (root.MGCCaptains) Promise.resolve(root.MGCCaptains.refresh()).catch(() => {}); } catch (_) {}
+    // Phase 5: bell list + "Turn on alerts" follow the sign-in state too.
+    try { if (root.MGCNotify) Promise.resolve(root.MGCNotify.refresh()).catch(() => {}); } catch (_) {}
+    try { if (typeof root.syncNotificationsFromDb === 'function') Promise.resolve(root.syncNotificationsFromDb({ announceNew: false, force: true })).catch(() => {}); } catch (_) {}
   }
 
   async function init() {

@@ -48,4 +48,24 @@ drop table if exists public.profile_claim_log, public.golfer_accounts;
 See the Phase 2 report: Site URL, Redirect URLs, email provider/SMTP, email template.
 
 ## Tests
-`cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only. 98 tests as of Phase 4.
+`cd tests && npm install && npm test` — PGlite (Postgres in Node) with fake golfers only. 122 tests as of Phase 5.
+
+## Phase 5 — notifications, announcements, phone alerts (NOT APPLIED — waiting for Gabe's OK)
+Files:
+- `migrations/20261130160000_phase5_notifications_push.sql` — additive: tables `announcements` (everyone reads, admins write via
+  functions), `notification_reads`, `notification_state`, `push_subscriptions` (RLS on, no policies); nullable
+  `notifications.announcement_id`; functions `my_notifications`, `mark_notification_read`, `clear_notification`,
+  `mark_all_notifications_read`, `clear_all_notifications`, `admin_save_announcement`, `admin_set_announcement_pinned`,
+  `admin_delete_announcement`, `save_push_subscription`, `delete_push_subscription`, `my_push_status`, and (service role only)
+  `push_targets`, `push_report`. Undo SQL is at the bottom of the file. No existing notification row is changed or deleted.
+- `migrations/20261130160100_phase5b_push_trigger.sql` — AFTER INSERT trigger on notifications that calls the Edge Function
+  through pg_net. Apply only after the function is deployed and its secrets are set.
+- `functions/send-push/` — Edge Function (index.ts + core.mjs). Deploy with `--no-verify-jwt`; it checks `x-mgc-push-secret`.
+
+Go-live order (each step needs Gabe's OK):
+1. Backup, then apply the Phase 5 migration (live DB change).
+2. `supabase secrets set VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT PUSH_WEBHOOK_SECRET` (values in
+   /workspace/mgc-private/push/vapid-keys.json on the box — never commit or print them). VAPID_SUBJECT = mailto:<league email>.
+3. `supabase functions deploy send-push --no-verify-jwt`.
+4. Enable pg_net; add Vault secrets `mgc_push_function_url` and `mgc_push_webhook_secret`; apply phase5b.
+5. Deploy the site (netlify/mgc-push-config.js holds the matching PUBLIC key).
