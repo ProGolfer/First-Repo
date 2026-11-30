@@ -13,6 +13,9 @@
 
   const state = { available: true, status: null, skewMs: 0, busy: false, message: '', timer: null, lastState: null };
 
+  // The app declares `let appState` at the top of its main script: that is a global binding, not a window property.
+  // eslint-disable-next-line no-undef
+  const appStateRef = () => { try { if (typeof appState !== 'undefined' && appState) return appState; } catch (_) {} return root.appState || null; };
   const esc = v => String(v == null ? '' : v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
@@ -74,7 +77,7 @@
 
   // Keep the existing screens (home card, admin settings) showing the server's times for signed-in golfers.
   function mirrorToApp() {
-    const s = state.status; const app = root.appState;
+    const s = state.status; const app = appStateRef();
     if (!s || !app || !app.settings) return;
     app.settings.open_time = s.open_time;
     app.settings.cutoff_time = s.lock_time;
@@ -190,31 +193,85 @@
   // ---- views ----------------------------------------------------------------------------------------------
   function msgHtml() { return state.message ? '<div class="award-empty" style="margin:6px 0;">' + esc(state.message) + '</div>' : ''; }
 
+  // Scoped look for the home-screen card (matches the app's dark-green Live Play style). Injected once.
+  const CSS = `
+.mgc-reg{position:relative;margin:12px 0 14px;padding:18px;border-radius:24px;color:#f8fafc;
+  background:radial-gradient(circle at top right,rgba(84,232,111,.20),transparent 45%),linear-gradient(180deg,rgba(15,30,44,.98),rgba(4,12,22,.98));
+  border:1px solid rgba(84,232,111,.30);box-shadow:0 0 34px rgba(34,197,94,.12),inset 0 1px 0 rgba(255,255,255,.05);overflow:hidden}
+.mgc-reg[data-state="locked"],.mgc-reg[data-state="closed"]{border-color:rgba(148,163,184,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+  background:linear-gradient(180deg,rgba(15,30,44,.96),rgba(5,16,28,.98))}
+.mgc-reg[data-state="not_open"]{border-color:rgba(245,158,11,.38);
+  background:radial-gradient(circle at top right,rgba(245,158,11,.16),transparent 45%),linear-gradient(180deg,rgba(15,30,44,.98),rgba(4,12,22,.98))}
+.mgc-reg-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.mgc-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:950;
+  letter-spacing:.07em;text-transform:uppercase;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.32);color:#bbf7d0}
+.mgc-pill .mgc-dot{width:8px;height:8px;border-radius:50%;background:#54e86f;box-shadow:0 0 0 0 rgba(84,232,111,.6);animation:mgcPulse 1.8s infinite}
+.mgc-pill.amber{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.36);color:#fde68a}.mgc-pill.amber .mgc-dot{background:#f59e0b;animation:none}
+.mgc-pill.grey{background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.28);color:#cbd5e1}.mgc-pill.grey .mgc-dot{background:#94a3b8;animation:none}
+.mgc-pill.red{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.32);color:#fecaca}.mgc-pill.red .mgc-dot{background:#ef4444;animation:none}
+@keyframes mgcPulse{0%{box-shadow:0 0 0 0 rgba(84,232,111,.55)}70%{box-shadow:0 0 0 8px rgba(84,232,111,0)}100%{box-shadow:0 0 0 0 rgba(84,232,111,0)}}
+.mgc-reg-date{font-size:12px;font-weight:800;color:#91a3b7;letter-spacing:.05em;text-transform:uppercase}
+.mgc-reg-title{margin-top:12px;font-size:26px;line-height:1.05;font-weight:950;letter-spacing:.03em;text-transform:uppercase;color:#fff}
+.mgc-reg-title span{display:block;color:#54e86f}
+.mgc-reg[data-state="not_open"] .mgc-reg-title span{color:#fbbf24}.mgc-reg[data-state="locked"] .mgc-reg-title span,.mgc-reg[data-state="closed"] .mgc-reg-title span{color:#94a3b8}
+.mgc-reg-sub{margin-top:6px;color:#a8b4c5;font-weight:800;font-size:14px}
+.mgc-reg-clock{display:flex;align-items:baseline;gap:8px;margin-top:14px;padding:12px 14px;border-radius:16px;background:rgba(2,7,13,.55);border:1px solid rgba(148,163,184,.16)}
+.mgc-reg-clock strong{white-space:nowrap;font-size:28px;font-weight:950;color:#fff;font-variant-numeric:tabular-nums}
+.mgc-reg-clock small{color:#91a3b7;font-weight:800;font-size:13px}
+.mgc-reg .btn{margin:14px 0 0;min-height:56px;font-size:17px;letter-spacing:.04em;text-transform:uppercase;border-radius:16px}
+.mgc-reg .btn[disabled]{opacity:.55;box-shadow:none;cursor:not-allowed}
+.mgc-reg .mgc-reg-out{background:transparent;color:#cbd5e1;border:1px solid rgba(148,163,184,.28);min-height:46px;font-size:14px}
+.mgc-reg-msg{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(84,232,111,.08);border:1px solid rgba(84,232,111,.20);color:#d1fae5;font-weight:800;font-size:14px}
+@media (min-width:700px){.mgc-reg{padding:20px 22px}.mgc-reg-title{font-size:30px}
+  .mgc-reg-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:16px;align-items:end}.mgc-reg .btn{margin-top:0}}
+`;
+  function ensureCss() {
+    const d = root.document;
+    if (!d || typeof d.createElement !== 'function' || !d.head || d.getElementById('mgc-reg-css')) return;
+    const el = d.createElement('style'); el.id = 'mgc-reg-css'; el.textContent = CSS; d.head.appendChild(el);
+  }
+
   function golferHtml() {
     if (!state.available || !linked() || !state.status) return '';
     const s = state.status;
     const st = liveState();
     const dis = state.busy ? ' disabled' : '';
     const now = serverNow();
-    let line = '', button = '';
+    const pill = (cls, text) => '<span class="mgc-pill ' + cls + '"><span class="mgc-dot"></span>' + esc(text) + '</span>';
+    let tag, title, sub = '', clock = '', button = '';
     if (s.registered) {
-      const statusText = s.status === 'approved' ? 'You’re in ✅' : (s.status === 'declined' ? 'The admin declined today’s registration.' : 'You’re on the list. Waiting for admin approval.');
-      line = '<strong>' + esc(statusText) + '</strong>';
-      if (st === 'open') line += '<br><small>Registration locks at ' + esc(time12(s.lock_time)) + ' (' + esc(countdown(Date.parse(s.locks_at) - now)) + ' left)</small>';
-      if (s.can_unregister && (st === 'open' || st === 'not_open')) button = '<button class="btn btn-back" style="width:auto;margin:0;"' + dis + ' onclick="MGCRegistration.unregister()">Can’t make it</button>';
+      const approved = s.status === 'approved', declined = s.status === 'declined';
+      tag = declined ? pill('red', 'Declined') : pill(approved ? '' : 'amber', approved ? 'You’re in' : 'Pending');
+      title = 'Today’s game<span>' + (declined ? 'Not this time' : approved ? 'You’re in ✅' : 'On the list') + '</span>';
+      sub = declined ? 'The admin declined today’s registration.' : (approved ? 'Watch for your team assignment.' : 'You’re on the list. Waiting for admin approval.');
+      if (st === 'open') clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.locks_at) - now)) + '</strong><small>until it locks at ' + esc(time12(s.lock_time)) + '</small></div>';
+      if (s.can_unregister && (st === 'open' || st === 'not_open')) button = '<button class="btn mgc-reg-out"' + dis + ' onclick="MGCRegistration.unregister()">Can’t make it</button>';
     } else if (st === 'open') {
-      line = '<strong>Registration is open</strong><br><small>Locks at ' + esc(time12(s.lock_time)) + ' · ' + esc(countdown(Date.parse(s.locks_at) - now)) + ' left</small>';
-      button = '<button class="btn btn-primary" style="width:auto;margin:0;"' + dis + ' onclick="MGCRegistration.register()">Register to Play Today</button>';
+      tag = pill('', 'Registration open');
+      title = 'Today’s game<span>Spots open</span>';
+      sub = 'Locks at ' + esc(time12(s.lock_time)) + ' · ' + esc(countdown(Date.parse(s.locks_at) - now)) + ' left';
+      clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.locks_at) - now)) + '</strong><small>left to sign up</small></div>';
+      button = '<button class="btn btn-primary"' + dis + ' onclick="MGCRegistration.register()">Register to Play Today</button>';
     } else if (st === 'not_open') {
-      line = '<strong>Registration opens at ' + esc(time12(s.open_time)) + '</strong><br><small>Opens in ' + esc(countdown(Date.parse(s.opens_at) - now)) + ' · locks at ' + esc(time12(s.lock_time)) + '</small>';
-      button = '<button class="btn btn-primary" style="width:auto;margin:0;" disabled>Register to Play Today</button>';
+      tag = pill('amber', 'Opens ' + time12(s.open_time));
+      title = 'Today’s game<span>Opens soon</span>';
+      sub = 'Registration opens at ' + esc(time12(s.open_time)) + ' · Opens in ' + esc(countdown(Date.parse(s.opens_at) - now)) + ' · locks at ' + esc(time12(s.lock_time));
+      clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.opens_at) - now)) + '</strong><small>until registration opens</small></div>';
+      button = '<button class="btn btn-primary" disabled>Register to Play Today</button>';
     } else if (st === 'closed') {
-      line = '<strong>Registration is closed for today</strong><br><small>The admin closed it early.</small>';
+      tag = pill('grey', 'Closed');
+      title = 'Today’s game<span>Registration closed</span>';
+      sub = 'Registration is closed for today. The admin closed it early.';
     } else {
-      line = '<strong>Registration is locked</strong><br><small>It locked at ' + esc(time12(s.lock_time)) + '.</small>';
+      tag = pill('grey', 'Locked');
+      title = 'Today’s game<span>Registration locked</span>';
+      sub = 'Registration is locked. It locked at ' + esc(time12(s.lock_time)) + '.';
     }
-    return '<div class="dashboard-panel" id="mgc-register-card" data-state="' + esc(s.registered ? 'registered' : st) + '" style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 0;">' +
-      '<span>' + line + '</span>' + button + '</div>' + msgHtml();
+    const msg = state.message ? '<div class="mgc-reg-msg">' + esc(state.message) + '</div>' : '';
+    return '<div class="mgc-reg" id="mgc-register-card" data-state="' + esc(s.registered ? 'registered' : st) + '">' +
+      '<div class="mgc-reg-top">' + tag + '<span class="mgc-reg-date">⛳ Cliffside · ' + esc(time12(s.open_time)) + '–' + esc(time12(s.lock_time)) + ' ET</span></div>' +
+      '<div class="mgc-reg-body"><div><div class="mgc-reg-title">' + title + '</div><div class="mgc-reg-sub">' + sub + '</div>' + clock + '</div>' +
+      '<div>' + button + '</div></div>' + msg + '</div>';
   }
 
   // Admin: a status line under the existing "Registration Opens/Closes At" controls. Those existing
@@ -237,6 +294,7 @@
   function render() {
     const d = root.document; if (!d) return;
     const set = (id, html) => { const el = d.getElementById(id); if (el) el.innerHTML = html; };
+    ensureCss();
     set('mgc-register-today', golferHtml());
     set('mgc-admin-registration', adminHtml());
   }
