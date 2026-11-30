@@ -3279,6 +3279,10 @@
     @media(max-width:760px){.mgc-profile-body{padding:12px}.mgc-profile-toolbar{align-items:flex-start}.mgc-profile-hero{grid-template-columns:1fr;text-align:center;padding:22px}.mgc-profile-avatar{margin:auto;width:138px;height:138px}.mgc-profile-name{font-size:34px}.mgc-profile-badges,.mgc-profile-meta{justify-content:center}.mgc-profile-card,.mgc-profile-card.span-5,.mgc-profile-card.span-7,.mgc-profile-snapshot,.mgc-profile-rounds{grid-column:1/-1}.mgc-snapshot-grid{grid-template-columns:repeat(2,1fr)}.mgc-snapshot-stat:nth-child(3n){border-right:1px solid rgba(255,255,255,.09)}.mgc-snapshot-stat:nth-child(2n){border-right:0}.mgc-snapshot-stat:nth-child(n+5){border-bottom:0}.mgc-round-chips{grid-template-columns:repeat(5,minmax(70px,1fr));overflow-x:auto}.mgc-profile-timeline-row{grid-template-columns:80px 72px 1fr;font-size:11px}.mgc-profile-timeline-row .money-col{display:none}}
 
   </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap">
+  <link rel="stylesheet" href="mgc-theme.css">
 </head>
 <body>
   <div class="container">
@@ -3345,79 +3349,90 @@
         </div>
       </div>
       <div id="account-banner"></div>
-      <div id="mgc-register-today"></div>
-      <div id="mgc-captain-today"></div>
+      <!-- Layout groups (visual only): main column + side column on desktop; stacked in the usual order on phones -->
+      <div class="mgc-home-main">
+        <div id="mgc-register-today"></div>
+        <div class="saturday-hero-row">
+          <div id="event-status-dashboard" class="event-status-panel">
+            <div class="event-status-top">
+              <div>
+                <div class="event-stage-pill" id="event-stage-pill">☀️ Loading Today</div>
+                <div class="event-status-title" id="event-status-title">Money Game <span>Today</span></div>
+                <div class="event-status-subtitle" id="event-status-subtitle">Checking registration and today’s game status.</div>
+              </div>
+              <div style="width:min(260px,100%);">
+                <button id="event-smart-action" class="event-smart-action" type="button">Checking Today…</button>
+                <small id="event-action-note" class="event-action-note">Finding your next step.</small>
+              </div>
+            </div>
+            <div class="event-status-grid">
+              <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('approved')" style="cursor:pointer;color:inherit;">
+                <strong id="event-stat-players">0</strong><small>Approved ▾</small>
+              </button>
+              <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('pending')" style="cursor:pointer;color:inherit;">
+                <strong id="event-stat-pending">0</strong><small>Pending ▾</small>
+              </button>
+              <div class="event-mini-stat"><strong id="event-stat-teams">0</strong><small>Teams</small></div>
+              <div class="event-mini-stat"><strong id="event-stat-clock">--</strong><small>Status</small></div>
+            </div>
+            <div id="registration-name-panel" style="display:none;margin-top:12px;background:rgba(2,8,14,.42);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px;">
+              <div class="players-header" style="margin-bottom:6px;">
+                <h3 id="registration-name-title" style="font-size:15px;">Approved Players</h3>
+                <button class="btn btn-secondary btn-small" type="button" onclick="toggleRegistrationNames('close')">Close</button>
+              </div>
+              <div id="registration-name-list"></div>
+            </div>
+          </div>
 
-      <div class="saturday-hero-row">
-        <div id="event-status-dashboard" class="event-status-panel">
-          <div class="event-status-top">
+          <div class="dashboard-panel weather-card">
+            <div class="section-title" style="margin-bottom:8px;">🌤 WEATHER</div>
+            <div class="weather-icon" id="weather-icon">🌤️</div>
+            <div class="weather-temp" id="weather-temp">--°</div>
+            <div class="weather-meta"><span id="weather-wind">--</span> mph</div>
+            <div class="weather-label" id="weather-condition">WIND</div>
+            <div style="margin-top:6px;color:#a8b4c5;font-weight:800;">Humidity <span id="weather-humidity">--%</span></div>
+          </div>
+        </div>
+
+        <div class="saturday-card announcements-panel">
+          <div class="players-header">
+            <h3>📢 Announcements</h3>
+            <span class="players-count" id="announcement-count">0</span>
+          </div>
+          <div id="home-announcements-list"><div class="empty-state">No announcements yet.</div></div>
+        </div>
+
+      </div>
+      <div class="mgc-home-side">
+        <div id="mgc-captain-today"></div>
+        <div id="my-team-live-dashboard" class="saturday-card my-team-live-panel">
+          <div class="players-header">
+            <h3>🏌️ My Team</h3>
+            <span class="players-count" id="my-team-live-badge">Private</span>
+          </div>
+          <div id="my-team-live-content" class="muted" style="font-weight:800;margin-top:8px;line-height:1.45;">
+            Register this device to see your team status. Other team scores stay hidden until they submit.
+          </div>
+        </div>
+
+        <div class="saturday-card saturday-money-card" onclick="showMoneyGameCentral();">
+          <div class="saturday-money-main">
             <div>
-              <div class="event-stage-pill" id="event-stage-pill">☀️ Loading Today</div>
-              <div class="event-status-title" id="event-status-title">Money Game <span>Today</span></div>
-              <div class="event-status-subtitle" id="event-status-subtitle">Checking registration and today’s game status.</div>
+              <div class="section-title" style="color:#ffcf5a;">🏆 MONEY GAME</div>
+              <strong>Today’s Money Game</strong>
+              <p>Your team and submitted-team results. Becomes Recap after final results.</p>
             </div>
-            <div style="width:min(260px,100%);">
-              <button id="event-smart-action" class="event-smart-action" type="button">Checking Today…</button>
-              <small id="event-action-note" class="event-action-note">Finding your next step.</small>
-            </div>
-          </div>
-          <div class="event-status-grid">
-            <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('approved')" style="cursor:pointer;color:inherit;">
-              <strong id="event-stat-players">0</strong><small>Approved ▾</small>
-            </button>
-            <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('pending')" style="cursor:pointer;color:inherit;">
-              <strong id="event-stat-pending">0</strong><small>Pending ▾</small>
-            </button>
-            <div class="event-mini-stat"><strong id="event-stat-teams">0</strong><small>Teams</small></div>
-            <div class="event-mini-stat"><strong id="event-stat-clock">--</strong><small>Status</small></div>
-          </div>
-          <div id="registration-name-panel" style="display:none;margin-top:12px;background:rgba(2,8,14,.42);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px;">
-            <div class="players-header" style="margin-bottom:6px;">
-              <h3 id="registration-name-title" style="font-size:15px;">Approved Players</h3>
-              <button class="btn btn-secondary btn-small" type="button" onclick="toggleRegistrationNames('close')">Close</button>
-            </div>
-            <div id="registration-name-list"></div>
+            <div class="saturday-money-arrow">→</div>
           </div>
         </div>
 
-        <div class="dashboard-panel weather-card">
-          <div class="section-title" style="margin-bottom:8px;">🌤 WEATHER</div>
-          <div class="weather-icon" id="weather-icon">🌤️</div>
-          <div class="weather-temp" id="weather-temp">--°</div>
-          <div class="weather-meta"><span id="weather-wind">--</span> mph</div>
-          <div class="weather-label" id="weather-condition">WIND</div>
-          <div style="margin-top:6px;color:#a8b4c5;font-weight:800;">Humidity <span id="weather-humidity">--%</span></div>
+        <div id="pending-approval-bar" class="dashboard-panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <span style="color:#ffb020;font-weight:900;">⏳ Players Waiting for Approval</span>
+          <span id="pending-count" style="background:#a87900;color:white;padding:4px 12px;border-radius:999px;font-weight:900;min-width:36px;text-align:center;">0</span>
         </div>
+
       </div>
 
-      <div id="my-team-live-dashboard" class="saturday-card my-team-live-panel">
-        <div class="players-header">
-          <h3>🏌️ My Team</h3>
-          <span class="players-count" id="my-team-live-badge">Private</span>
-        </div>
-        <div id="my-team-live-content" class="muted" style="font-weight:800;margin-top:8px;line-height:1.45;">
-          Register this device to see your team status. Other team scores stay hidden until they submit.
-        </div>
-      </div>
-
-      <div class="saturday-card announcements-panel">
-        <div class="players-header">
-          <h3>📢 Announcements</h3>
-          <span class="players-count" id="announcement-count">0</span>
-        </div>
-        <div id="home-announcements-list"><div class="empty-state">No announcements yet.</div></div>
-      </div>
-
-      <div class="saturday-card saturday-money-card" onclick="showMoneyGameCentral();">
-        <div class="saturday-money-main">
-          <div>
-            <div class="section-title" style="color:#ffcf5a;">🏆 MONEY GAME</div>
-            <strong>Today’s Money Game</strong>
-            <p>Your team and submitted-team results. Becomes Recap after final results.</p>
-          </div>
-          <div class="saturday-money-arrow">→</div>
-        </div>
-      </div>
 
       <div class="saturday-quick-row">
         <button class="saturday-quick-btn" onclick="showPlayersPage()"><span>👥</span>Players</button>
@@ -3463,11 +3478,6 @@
         <div><strong id="money-pot">$0</strong><small>Pot</small></div>
         <div><strong id="money-player-count">0</strong><small>Players</small></div>
         <div><strong id="money-team-count">4</strong><small>Teams</small></div>
-      </div>
-
-      <div id="pending-approval-bar" class="dashboard-panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-        <span style="color:#ffb020;font-weight:900;">⏳ Players Waiting for Approval</span>
-        <span id="pending-count" style="background:#a87900;color:white;padding:4px 12px;border-radius:999px;font-weight:900;min-width:36px;text-align:center;">0</span>
       </div>
 
       <div id="home-players-display" class="players-section">
@@ -12555,5 +12565,6 @@ async function resetDailyGameIfNeeded() {
   <script src="mgc-accounts.js"></script>
   <script src="mgc-registration.js"></script>
   <script src="mgc-captains.js"></script>
+<script src="mgc-nav.js"></script>
 </body>
 </html>
