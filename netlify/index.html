@@ -3588,7 +3588,7 @@
 
       <div class="players-section">
         <div class="players-header">
-          <h3>Available Players</h3>
+          <h3>Team Picks</h3>
           <span class="players-count" id="captain-player-count">0</span>
         </div>
         <div id="captain-team-assignment-list"></div>
@@ -4139,6 +4139,7 @@
               <button class="btn btn-primary" onclick="submitNumTeams()">Save Team Settings</button>
             </div>
 
+            <div id="admin-draft-clock"></div>
             <div class="section-title">Players Waiting for Team</div>
             <div id="team-assignment-list"></div>
 
@@ -7932,6 +7933,69 @@ function getDraftTurnText() {
   return `${captain?.name || getTeamName(slot.teamId)} is picking`;
 }
 
+// ---- Picks so far (display only; derived from the same data the draft already uses) -------------------------------
+// Pick # and team come from the shared draft order. Which golfer was a team's 1st/2nd/... pick is taken from the order
+// this device saw them get picked (remembered for today), else registration time. Never changes the draft itself.
+function getDraftSeenMap() {
+  const key = 'mgc_pick_seen_' + getTodayKey();
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { map = {}; }
+  return { key, map };
+}
+
+function getPicksSoFar() {
+  const order = buildSharedDraftOrder();
+  const picked = getDraftPickedPlayers();
+  const { key, map } = getDraftSeenMap();
+  let changed = false;
+  const now = Date.now();
+  picked.forEach((p, i) => { if (!map[p.id]) { map[p.id] = now + i; changed = true; } });
+  if (changed) { try { localStorage.setItem(key, JSON.stringify(map)); } catch (_) {} }
+  const seen = p => Number(map[p.id] || 0);
+  const byTeam = {};
+  picked.slice()
+    .sort((a, b) => seen(a) - seen(b) || new Date(a.registered_at || 0) - new Date(b.registered_at || 0) || String(a.id).localeCompare(String(b.id)))
+    .forEach(p => { (byTeam[String(p.team)] ||= []).push(p); });
+  const picks = [];
+  for (let i = 0; i < picked.length; i++) {
+    const slot = order[i];
+    let golfer = slot ? (byTeam[String(slot.teamId)] || []).shift() : null;
+    if (!golfer) {   // admin moved someone outside the order: show them anyway
+      const rest = Object.values(byTeam).flat().sort((a, b) => seen(a) - seen(b));
+      golfer = rest[0] || null;
+      if (golfer) byTeam[String(golfer.team)].splice(byTeam[String(golfer.team)].indexOf(golfer), 1);
+    }
+    if (golfer) picks.push({ number: i + 1, teamId: String(golfer.team), name: golfer.name || 'Player' });
+  }
+  return { picks, total: order.length };
+}
+
+function renderDraftClockHtml(options = {}) {
+  const slot = getCurrentDraftSlot();
+  const { picks, total } = getPicksSoFar();
+  if (!total && !picks.length) return '';
+  const myTeam = options.myTeamId ? String(options.myTeamId) : '';
+  const clock = slot
+    ? (() => {
+        const cap = getCaptainForTeamId(slot.teamId);
+        const mine = myTeam && String(slot.teamId) === myTeam;
+        return `<div class="mgc-clock ${mine ? 'mine' : ''}"><span class="mgc-clock-dot"></span>
+          <div><div class="mgc-clock-k">${mine ? 'You’re on the clock' : 'On the clock'}</div>
+          <div class="mgc-clock-v">${escapeHtml(cap?.name || getTeamName(slot.teamId))} · ${escapeHtml(getTeamName(slot.teamId))}</div>
+          <div class="mgc-clock-r">Round ${slot.round} · ${slot.direction === 'custom' ? 'Custom' : (slot.direction === 'up' ? '↑ Up' : '↓ Down')} · ${draftModeLabel(appState.settings?.draft_mode)}</div></div>
+          <span class="mgc-clock-n">Pick #${picks.length + 1} of ${total}</span></div>`;
+      })()
+    : `<div class="mgc-clock done"><span class="mgc-clock-dot"></span><div><div class="mgc-clock-k">Draft complete</div>
+        <div class="mgc-clock-v">All ${total} picks made</div></div></div>`;
+  const list = picks.length
+    ? picks.slice().reverse().map(p => `<li class="${myTeam && p.teamId === myTeam ? 'mine' : ''}"><span class="mgc-pick-n">#${p.number}</span>
+        <span class="mgc-pick-t">${escapeHtml(getTeamName(p.teamId))}</span><span class="mgc-pick-g">${escapeHtml(p.name)}</span></li>`).join('')
+    : '<li class="empty">No picks yet</li>';
+  return `<div class="mgc-picks">${clock}
+    <div class="mgc-picks-h">Picks so far <span>${picks.length}/${total}</span></div>
+    <ol class="mgc-picks-list">${list}</ol></div>`;
+}
+
 function isMyCaptainDraftTurn() {
   if (hasAdminCaptainOverride()) return true;
   const slot = getCurrentDraftSlot();
@@ -8058,13 +8122,13 @@ function renderCaptainTeamsPage() {
         <h3>${unlockTitle}</h3>
         <span class="players-count">${availablePlayers.length} Available</span>
       </div>
-      <p class="muted" style="font-weight:800;margin-top:8px;line-height:1.45;">
-        Every captain sees the same available-player pool and the same shared picking order. When a player is picked, they disappear from every other captain's list and the next captain goes on the clock.
-      </p>
-      ${turnBanner}
+      <details class="mgc-how"><summary>How picking works</summary>
+        <p>Every captain sees the same available-player pool and the same shared picking order. When a player is picked, they disappear from every other captain's list and the next captain goes on the clock.</p>
+      </details>
+      ${renderDraftClockHtml({ myTeamId: myTeam?.id })}
     </div>
 
-    <div class="section-title">Available Players</div>
+    <div class="section-title">Available Players · ${availablePlayers.length}</div>
     ${availableRows}
 
     <div class="section-title">Your Selected Team</div>
@@ -8161,6 +8225,8 @@ async function captainSubmitPlayerToTeam(playerId, teamIdOverride = '') {
     if (result?.error) throw result.error;
     if (!result?.data?.length) {
       alert('That player was just selected by another captain. Refreshing the draft.');
+    } else {
+      showToast('✅ Player added', `${escapeHtml(player.name || 'Player')} added to ${escapeHtml(getTeamName(teamId))}`);
     }
 
     await loadAllData();
@@ -10947,6 +11013,12 @@ async function toggleCaptain(id, makeCaptain) {
         teamModeSummary.textContent = appState.teamMode === 'manual'
           ? `Manual mode is active. Captains will only see ${activeCount} team${activeCount === 1 ? '' : 's'}.`
           : `Auto mode is active. ${approvedCount} approved player${approvedCount === 1 ? '' : 's'} = ${activeCount} team${activeCount === 1 ? '' : 's'}.`;
+      }
+
+      const adminDraftClock = document.getElementById('admin-draft-clock');
+      if (adminDraftClock) {
+        const draftRunning = !appState.teamsSubmitted && getDraftCaptainTeams().length > 0 && buildSharedDraftOrder().length > 0;
+        adminDraftClock.innerHTML = draftRunning ? renderDraftClockHtml() : '';
       }
 
       const teamAssignmentList = document.getElementById('team-assignment-list');

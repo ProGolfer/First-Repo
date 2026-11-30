@@ -355,12 +355,18 @@
     if (!host) { host = doc.createElement('div'); host.id = 'mgc-turn-host'; doc.body.appendChild(host); }
     host.innerHTML = turnBannerHtml(snap);
     host.className = 'show';
+    // Phone: push the page down by the banner's height so it never covers the page header.
+    try {
+      doc.body.classList.add('mgc-turn-on');
+      const h = host.firstElementChild && host.firstElementChild.getBoundingClientRect ? host.firstElementChild.getBoundingClientRect().height : 0;
+      if (h && doc.documentElement && doc.documentElement.style) doc.documentElement.style.setProperty('--mgc-turn-h', Math.ceil(h + 16) + 'px');
+    } catch (_) {}
     if (alertNow) {
       try { if (nav() && typeof nav().vibrate === 'function') nav().vibrate(DRAFT_VIBRATE); } catch (_) {}
       beep();
     }
   }
-  function hideTurnBanner() { const host = el('mgc-turn-host'); if (host) { host.className = ''; host.innerHTML = ''; } turn.hidden = true; }
+  function hideTurnBanner() { const host = el('mgc-turn-host'); if (host) { host.className = ''; host.innerHTML = ''; } try { doc.body.classList.remove('mgc-turn-on'); } catch (_) {} turn.hidden = true; }
   function openDraft() {
     hideTurnBanner();
     try { if (typeof root.toggleNotificationCenter === 'function') root.toggleNotificationCenter(false); } catch (_) {}
@@ -440,6 +446,7 @@
   @media (min-width:761px){.mgc-ann-sheet{align-items:center}.mgc-ann-sheet-card{border-radius:22px}}
   #mgc-turn-host{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9999;display:none;padding:0 12px;pointer-events:none}
   #mgc-turn-host.show{display:block}
+  @media (max-width:899px){body.mgc-turn-on{padding-top:var(--mgc-turn-h,112px)!important;transition:padding-top .25s ease}}
   @media (min-width:900px){#mgc-turn-host{left:auto;right:24px;top:16px;width:min(540px,calc(100vw - 320px));padding:0}}
   .mgc-turn{pointer-events:auto;max-width:560px;margin:0 auto;display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;
     padding:14px 12px 14px 14px;border-radius:20px;border:2px solid #f6d98b;color:#fff;
