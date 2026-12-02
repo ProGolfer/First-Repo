@@ -267,7 +267,7 @@ test('P3: simulation — 16 fake golfers over 2 golf days, every one on the rost
 test('P3: the migration does not change any existing row', async () => {
   const db = await pg.newDb();
   await db.query(`insert into public.players (name, status, team) values ('Fake Today', 'approved', 1)`);
-  const snap = async () => JSON.stringify((await db.query(`select (select json_agg(to_jsonb(p) - 'picked_at') from public.players p) a, (select json_agg(s) from public.settings s) b`)).rows);
+  const snap = async () => JSON.stringify((await db.query(`select (select json_agg(to_jsonb(p) - 'picked_at') from public.players p) a, (select json_agg(to_jsonb(s) - 'draft_mode' - 'draft_first_team' - 'draft_custom_sequence' - 'draft_default_mode' - 'draft_default_first_team' - 'draft_default_custom_sequence') from public.settings s) b`)).rows);
   const before = await snap(); const fp = await pg.legacyFingerprint(db);
   await pg.applyMigrations(db);
   assert.equal(await snap(), before);

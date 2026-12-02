@@ -127,14 +127,13 @@ test('P4 UI: hides itself when the Phase 4 database functions are not installed 
 
 test('P4 hook: daily reset no longer clears teams.captain_id; resets only rosters submitted before today', async () => {
   const src = index().decls.get('resetDailyGameIfNeeded');
-  const end = src.indexOf("'Daily reset teams'");
-  const teams = src.slice(src.lastIndexOf(".from('teams')", end), end);
-  assert.doesNotMatch(teams, /captain_id/);
-  assert.match(teams, /roster_submitted: false/);
-  assert.match(teams, /\.or\(`roster_submitted_at\.is\.null,roster_submitted_at\.lt\."\$\{startOfToday\.toISOString\(\)\}"`\)/);
+  assert.match(src, /devices no longer delete the shared Saturday tables|admin_reset_day|mgc_scheduled_midnight_reset/);
+  assert.doesNotMatch(src, /Daily reset teams/);
+  assert.doesNotMatch(src, /captain_id:\s*null/);
   const html = index().html;
   assert.match(html, /<div id="mgc-admin-captains"><\/div>/);
   assert.match(html, /<div id="mgc-captain-today"><\/div>/);
   assert.match(html, /<script src="mgc-captains\.js"><\/script>/);
+  assert.match(html, /<script src="mgc-l1\.js"><\/script>/);
   assert.match(html, /if\(t==='teams' && window\.MGCCaptains\) MGCCaptains\.refresh\(\);/);
 });

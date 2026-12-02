@@ -181,12 +181,12 @@ test('P4: captains set from the EXISTING admin screens (not signed in) are recor
   await db.query(`insert into public.players (name, status, team, is_captain, registered_at) values ('Fake Walkup', 'approved', 3, true, '2026-11-28T12:00:00Z')`);
   const row = (await db.query(`select id from public.players where name = 'Fake Walkup'`)).rows[0].id;
   const t3 = await teamId(db, 3);
-  await pg.run(db, null, `update public.teams set captain_id = $1 where id = $2`, [row, t3]);   // what the old screen does (anon key)
+  await pg.run(db, 'service', `update public.teams set captain_id = $1 where id = $2`, [row, t3]);   // what the old screen does (anon key)
   const dc = (await db.query(`select captain_name, league_player_id, assigned_by from public.daily_captains`)).rows;
   assert.deepEqual(dc, [{ captain_name: 'Fake Walkup', league_player_id: null, assigned_by: null }]);
   // if recording breaks, the app's own captain change still goes through
   await db.exec(`alter table public.daily_captains rename to daily_captains_x`);
-  await pg.run(db, null, `update public.teams set captain_id = null where id = $1`, [t3]);
+  await pg.run(db, 'service', `update public.teams set captain_id = null where id = $1`, [t3]);
   assert.equal((await db.query(`select captain_id from public.teams where id = $1`, [t3])).rows[0].captain_id, null);
 });
 
@@ -200,7 +200,7 @@ test('P4: nightly roster clear keeps admins, owner, profiles, history, daily cap
     own: await count(db, 'league_owners'), dc: await count(db, 'daily_captains'), log: await count(db, 'admin_audit_log') });
   const s1 = await snap();
   await setNow(db, '2026-12-05T11:30:00Z');   // next Saturday morning: the app clears yesterday's list
-  await pg.run(db, null, `delete from public.players where registered_at < '2026-12-05T05:00:00Z'`);
+  await pg.run(db, 'service', `delete from public.players where registered_at < '2026-12-05T05:00:00Z'`);
   assert.equal(await count(db, 'players'), 0);
   assert.equal((await db.query(`select count(*)::int c from public.teams where captain_id is not null`)).rows[0].c, 0, 'old captains cleared by the FK');
   assert.deepEqual(await snap(), s1, 'admins, owner, profiles, captain history and audit log all kept');
@@ -215,8 +215,8 @@ test('P4: a captain picked at 7:45 survives another phone opening the app at 8:0
   const t1 = await teamId(db, 1);
   await pg.rpc(db, owner, 'admin_assign_captain', [t1, await rowOf(db, g['Fake Alpha'])]);
   // the app's reset, as changed in index.html: clear only rows registered before today; teams.captain_id not touched
-  await pg.run(db, null, `delete from public.players where registered_at < '2026-11-28T05:00:00Z'`);
-  await pg.run(db, null, `update public.teams set roster_submitted = false, roster_submitted_at = null where roster_submitted_at is null or roster_submitted_at < '2026-11-28T05:00:00Z'`);
+  await pg.run(db, 'service', `delete from public.players where registered_at < '2026-11-28T05:00:00Z'`);
+  await pg.run(db, 'service', `update public.teams set roster_submitted = false, roster_submitted_at = null where roster_submitted_at is null or roster_submitted_at < '2026-11-28T05:00:00Z'`);
   assert.equal((await db.query(`select captain_id from public.teams where id = $1`, [t1])).rows[0].captain_id, await rowOf(db, g['Fake Alpha']));
   assert.equal((await pg.rpc(db, g['Fake Alpha'], 'my_captain_today')).is_captain, true);
 });
@@ -229,7 +229,7 @@ test('P4: the migration does not change any existing row and re-running is harml
   await db.query(`insert into public.players (name, status, team, is_captain) values ('Fake Today', 'approved', 1, true)`);
   await db.query(`update public.teams set captain_id = (select id from public.players limit 1) where team_number = 1`);
   const snap = async () => JSON.stringify((await db.query(`select (select json_agg(to_jsonb(p) - 'picked_at' order by id) from public.players p) a,
-    (select json_agg(t order by id) from public.teams t) b, (select json_agg(g) from public.golfer_accounts g) c, (select json_agg(s) from public.settings s) d`)).rows);
+    (select json_agg(t order by id) from public.teams t) b, (select json_agg(g) from public.golfer_accounts g) c, (select json_agg(to_jsonb(s) - 'draft_mode' - 'draft_first_team' - 'draft_custom_sequence' - 'draft_default_mode' - 'draft_default_first_team' - 'draft_default_custom_sequence') from public.settings s) d`)).rows);
   const before = await snap(); const fp = await pg.legacyFingerprint(db);
   await pg.applyMigrations(db);
   assert.equal(await snap(), before);

@@ -291,7 +291,7 @@ test('ADMIN: list, unlink a wrong claim, relink to the right person; history nev
 
 test('history protection: a golfer with rounds or a sign-in link cannot be deleted; others can', async () => {
   const db = await migrated();
-  await pg.run(db, null, `delete from public.league_players where id = $1`, [LP[0].id]);   // RLS already hides this from visitors: 0 rows
+  await assert.rejects(pg.run(db, null, `delete from public.league_players where id = $1`, [LP[0].id]), /permission denied|cannot be deleted/);
   assert.equal(await count(db, 'league_players'), 12);
   await assert.rejects(pg.run(db, 'service', `delete from public.league_players where id = $1`, [LP[0].id]), /cannot be deleted/);
   await assert.rejects(pg.run(db, 'service', `truncate public.league_players`));
@@ -310,11 +310,11 @@ test('history protection: a golfer with rounds or a sign-in link cannot be delet
 
 test('M7: player_profiles now belongs to the permanent golfer, not the nightly roster', async () => {
   const db = await migrated();
-  await pg.run(db, null, `insert into public.player_profiles (player_id, nickname) values ($1, 'Ace')`, [LP[0].id]);   // works
-  await assert.rejects(pg.run(db, null, `insert into public.player_profiles (player_id) values (gen_random_uuid())`), /violates foreign key/);
-  // wiping the daily roster no longer touches profiles
+  await assert.rejects(pg.run(db, null, `insert into public.player_profiles (player_id, nickname) values ($1, 'Ace')`, [LP[0].id]), /permission denied/);
+  await pg.run(db, 'service', `insert into public.player_profiles (player_id, nickname) values ($1, 'Ace')`, [LP[0].id]);
+  await assert.rejects(pg.run(db, 'service', `insert into public.player_profiles (player_id) values (gen_random_uuid())`), /violates foreign key/);
   await db.query(`insert into public.players (name, league_player_id) values ('Golfer 01', $1)`, [LP[0].id]);
-  await pg.run(db, null, `delete from public.players where id is not null`);
+  await pg.run(db, 'service', `delete from public.players where id is not null`);
   assert.equal(await count(db, 'player_profiles'), 1);
   const fk = (await db.query(`select pg_get_constraintdef(oid) d from pg_constraint where conname = 'player_profiles_player_id_fkey'`)).rows[0].d;
   assert.match(fk, /REFERENCES league_players\(id\)/);
@@ -328,19 +328,16 @@ test('M7 on a database that already has profile rows: existing rows are untouche
   assert.equal((await db.query(`select nickname from public.player_profiles`)).rows[0].nickname, 'keep me');
 });
 
-test('EXISTING FLOWS still work for golfers who have not signed in (old tables stay open)', async () => {
+test('EXISTING FLOWS still work for golfers who have not signed in (unsigned walk-up, no table writes)', async () => {
   const db = await migrated();
-  // the app's ensurePermanentLeaguePlayer(): select *, insert {name, normalized_name}, select by id
   const all = await pg.run(db, null, `select * from public.league_players`);
   assert.equal(all.length, 12);
-  await pg.run(db, null, `insert into public.league_players (name, normalized_name) values ('Walk Up', 'walk up')`);
-  const got = await pg.run(db, null, `select id, name, normalized_name from public.league_players where normalized_name = 'walk up'`);
-  assert.equal(got.length, 1);
-  // the daily roster and history behave as before
-  await pg.run(db, null, `insert into public.players (name, league_player_id, status) values ('Walk Up', $1, 'pending')`, [got[0].id]);
-  await pg.run(db, null, `update public.players set status = 'approved' where name = 'Walk Up'`);
+  await assert.rejects(pg.run(db, null, `insert into public.league_players (name, normalized_name) values ('Walk Up', 'walk up')`), /permission denied/);
+  const walk = await pg.rpc(db, null, 'request_walkup', ['Walk Up']);
+  assert.equal(walk.result, 'pending');
+  assert.equal((await db.query(`select league_player_id, status from public.players where id = $1`, [walk.id])).rows[0].status, 'pending');
+  assert.equal((await db.query(`select count(*)::int n from public.league_players where normalized_name = 'walk up'`)).rows[0].n, 0);
   assert.equal((await pg.run(db, null, `select * from public.game_history`)).length, 8);
-  // the new tables are invisible and untouchable to them
   await assert.rejects(pg.run(db, null, `select * from public.golfer_accounts`), /permission denied/);
 });
 
@@ -455,8 +452,8 @@ test('a roster reset cannot delete permanent profiles', async () => {
   const u = await pg.newUser(db, 'resetme@example.test');
   await pg.rpc(db, u, 'create_my_profile', ['Reset Survivor']);
   const survivorId = await lpIdByName(db, 'Reset Survivor');
-  await pg.run(db, null, `insert into public.player_profiles (player_id, nickname) values ($1, 'Stay')`, [survivorId]);
-  await pg.run(db, null, `insert into public.player_profiles (player_id, nickname) values ($1, 'Legacy Stay')`, [LP[0].id]);
+  await pg.run(db, 'service', `insert into public.player_profiles (player_id, nickname) values ($1, 'Stay')`, [survivorId]);
+  await pg.run(db, 'service', `insert into public.player_profiles (player_id, nickname) values ($1, 'Legacy Stay')`, [LP[0].id]);
   const pendingUser = await pg.newUser(db, 'pendingreset@example.test');
   await pg.rpc(db, pendingUser, 'claim_legacy_profile', ['Golfer 01']);
 
@@ -470,8 +467,8 @@ test('a roster reset cannot delete permanent profiles', async () => {
   const requestsBefore = await count(db, 'profile_claim_requests');
   const profilesBefore = await count(db, 'player_profiles');
 
-  // The exact delete the front end uses: from('players').delete().not('id', 'is', null)
-  await pg.run(db, null, `delete from public.players where id is not null`);
+  // After L1 the front end cannot wipe the roster as anon; a server-side reset (service / admin_reset_day) still must not touch profiles.
+  await pg.run(db, 'service', `delete from public.players where id is not null`);
   assert.equal(await count(db, 'players'), 0);
 
   const after = await pg.legacyFingerprint(db);

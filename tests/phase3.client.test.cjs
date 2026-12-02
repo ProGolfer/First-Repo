@@ -144,13 +144,18 @@ test('P3 hook: registerPlayer() hands signed-in golfers to the server; others st
 
 test('P3 hook: daily reset only clears roster rows from before today (6 AM sign-ups survive a phone opening at 8 AM)', async () => {
   const src = index().decls.get('resetDailyGameIfNeeded');
-  const del = src.slice(src.indexOf(".from('players')"), src.indexOf("'Daily reset registered players'"));
-  assert.match(del, /\.delete\(\)\s*\.lt\('registered_at', startOfToday\.toISOString\(\)\)/);
-  assert.doesNotMatch(del, /\.not\('id', 'is', null\)/);
-  // the same filter against the throwaway database
+  assert.match(src, /devices no longer delete the shared Saturday tables|admin_reset_day|mgc_scheduled_midnight_reset/);
+  assert.doesNotMatch(src, /Daily reset registered players/);
+  const startNew = index().decls.get('startNewDay');
+  assert.match(startNew, /MGC_L1\.resetDay/);
   const db = await fresh();
+  const adminU = await pg.newUser(db, 'fake-reset-admin@example.test');
+  await pg.rpc(db, adminU, 'create_my_profile', ['Fake Reset Admin']);
+  await db.query(`update public.golfer_accounts set is_admin = true where auth_user_id = $1`, [adminU.id]);
   await db.query(`insert into public.players (name, registered_at) values ('Fake Yesterday', now() - interval '1 day'), ('Fake Today', now())`);
-  const start = new Date(); start.setHours(0, 0, 0, 0);
-  await db.query(`delete from public.players where registered_at < $1`, [start.toISOString()]);
-  assert.deepEqual((await db.query('select name from public.players')).rows.map(r => r.name), ['Fake Today']);
+  await db.query(`insert into public.live_team_scores (game_date, team_id, current_hole) values ((public.mgc_golf_date() - 1), 1, 1)`);
+  const today = (await db.query(`select public.mgc_golf_date() as d`)).rows[0].d;
+  const r = await pg.rpc(db, adminU, 'admin_reset_day', [today, true]);
+  assert.equal(r.skipped, false);
+  assert.deepEqual((await db.query(`select name from public.players where name like 'Fake %' order by name`)).rows.map(x => x.name), ['Fake Today']);
 });

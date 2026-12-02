@@ -9,7 +9,8 @@ const read = f => fs.readFileSync(f, 'utf8');
 
 async function newDb({ fixture = true } = {}) {
   const { PGlite } = await import('@electric-sql/pglite');
-  const db = new PGlite();
+  const { pgcrypto } = await import('@electric-sql/pglite/contrib/pgcrypto');
+  const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(read(path.join(__dirname, 'auth-shim.sql')));
   await db.exec(read(path.join(__dirname, 'legacy-schema.sql')));
   if (fixture) await loadLegacyFixture(db);
@@ -27,6 +28,7 @@ async function loadLegacyFixture(db) {
   const fx = JSON.parse(read(path.join(__dirname, '../fixtures/legacy-league.json')));
   for (const r of fx.league_players) await insertRow(db, 'league_players', r);
   for (const r of fx.game_history) await insertRow(db, 'game_history', r);
+  await db.query(`select setval(pg_get_serial_sequence('public.game_history', 'id'), coalesce((select max(id) from public.game_history), 1), true)`);
   return fx;
 }
 

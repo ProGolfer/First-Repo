@@ -101,3 +101,5 @@ File: `migrations/20261202160000_game_history_one_round_per_golfer.sql`. Additiv
 change any existing row. Frontend date-key / Eastern-time fixes live in `netlify/index.html` on
 `feature/security-h1-h4`. Do not apply this migration to production without a fresh OK. Do not enable
 `claim_autolink`.
+
+L1 (`20261202180000_l1_lockdown.sql`) is also **not applied to production**. Test only on an isolated copy. Undo SQL is in `supabase/undo/` and never drops the H1 indexes or touches official history. `claim_autolink` remains unapplied.
