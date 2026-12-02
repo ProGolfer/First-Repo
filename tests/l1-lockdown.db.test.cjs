@@ -331,3 +331,182 @@ describe('L1 lockdown (isolated PGlite)', () => {
     });
   });
 });
+
+describe('L1 admin screens (isolated PGlite)', () => {
+  let db, admin, golfer, captain, official, todayPlayer;
+
+  const dailyBackup = (overrides = {}) => ({
+    app: 'Golf Money Game',
+    players: overrides.players || [
+      {
+        id: crypto.randomUUID(),
+        name: `${FAKE_PREFIX}Restored Player`,
+        status: 'approved',
+        team: 1,
+        is_captain: true,
+        course: 'Cliffside Golf Club'
+      }
+    ],
+    teams: overrides.teams || [{ id: 1, team_name: 'Team 1', captain_id: null, roster_submitted: false }],
+    settings: overrides.settings || { team_mode: 'manual', num_teams: 4, registration_closed: true },
+    liveScores: overrides.liveScores || { '1': { currentHole: 3, scores: { 1: { A: 4 } } } },
+    ...overrides.extra
+  });
+
+  async function blocked(who, fn, args, pattern = 'permission denied|admin_required|not_signed_in|not_allowed|42501') {
+    errHas(await pg.rpcErr(db, who, fn, args), pattern);
+  }
+
+  before(async () => {
+    db = await pg.newDb();
+    await pg.applyMigrations(db);
+    official = await fp(db);
+    // The isolated fixture has 12 anonymized golfers; production official restore sim uses 13 real IDs.
+    assert.equal(official.game_history_rows, 8);
+    admin = await makeAdmin(db, 'fake-l1-screens-admin@example.test');
+    golfer = await makeGolfer(db, `${FAKE_PREFIX}Screen Regular`, 'fake-l1-screens-regular@example.test');
+    captain = await makeGolfer(db, `${FAKE_PREFIX}Screen Captain`, 'fake-l1-screens-captain@example.test');
+    await pg.rpc(db, admin, 'admin_ensure_base_data');
+    todayPlayer = await pg.rpc(db, admin, 'admin_add_today_player', [`${FAKE_PREFIX}Screen Captain`, 1, true]);
+  });
+
+  const adminOnly = [
+    ['admin_insert_special_award', [JSON.stringify({ season: 2026, title: 'Fake Award', winner_name: 'Fake L1 Screen Regular', created_by: 'test' })]],
+    ['admin_ensure_league_player', [`${FAKE_PREFIX}Brand New Profile`]],
+    ['admin_add_today_player', [`${FAKE_PREFIX}Walk-in`, null, false]],
+    ['admin_apply_player_assignment', [null, 1, false]], // player id filled later
+    ['admin_clear_pending_players', []],
+    ['admin_clear_assignments', []],
+    ['admin_clear_scores', [null]],
+    ['admin_set_rosters_submitted', [false, null]],
+    ['admin_ensure_base_data', []],
+    ['admin_update_settings', [JSON.stringify({ registration_closed: false })]],
+    ['admin_update_history_row', [1, JSON.stringify({ birdies: 0 })]],
+    ['admin_restore_daily_backup', [JSON.stringify({ app: 'Golf Money Game', players: [], settings: {}, game_history: [{ id: 1 }] })]],
+    ['admin_save_announcement', [null, 'Fake title', 'Fake body', 'normal', null, false]],
+    ['admin_set_announcement_pinned', [1, true]],
+    ['admin_delete_announcement', [1]],
+    ['admin_clear_today_players', []]
+  ];
+
+  it('anon, golfer, and captain cannot call admin-screen RPCs', async () => {
+    const assignId = todayPlayer.id;
+    for (const who of [null, golfer, captain]) {
+      for (const [fn, args] of adminOnly) {
+        const callArgs = fn === 'admin_apply_player_assignment' ? [assignId, 1, false] : args;
+        // History-bearing restore is rejected as official-history for admins; others still cannot execute or must be admin.
+        const pattern = 'permission denied|admin_required|not_admin|not_signed_in|42501|backup_contains_official_history';
+        await blocked(who, fn, callArgs, pattern);
+      }
+    }
+  });
+
+  it('direct table writes on admin-screen tables stay denied for anon, golfer, and captain', async () => {
+    for (const who of [null, golfer, captain]) {
+      errHas(await (async () => { try { await pg.run(db, who, `insert into public.special_awards (title) values ('nope')`); } catch (e) { return e.message; } })(), 'permission denied|42501');
+      errHas(await (async () => { try { await pg.run(db, who, `insert into public.player_profiles (player_id) values ('${golfer.leaguePlayerId}')`); } catch (e) { return e.message; } })(), 'permission denied|42501');
+      errHas(await (async () => { try { await pg.run(db, who, `update public.settings set registration_closed = true where key = 'app'`); } catch (e) { return e.message; } })(), 'permission denied|42501');
+      errHas(await (async () => { try { await pg.run(db, who, `delete from public.players`); } catch (e) { return e.message; } })(), 'permission denied|42501');
+    }
+  });
+
+  it('a refused history-bearing restore leaves the official 8 history rows unchanged', async () => {
+    const payload = JSON.stringify(dailyBackup({ extra: { game_history: [{ id: 1, player_name: 'wipe' }] } }));
+    errHas(await pg.rpcErr(db, admin, 'admin_restore_daily_backup', [payload]), 'backup_contains_official_history');
+    errHas(await pg.rpcErr(db, golfer, 'admin_restore_daily_backup', [payload]), 'permission denied|admin_required|42501|backup_contains_official_history');
+    const after = await fp(db);
+    assert.equal(after.game_history_rows, official.game_history_rows);
+    assert.equal(after.game_history_md5, official.game_history_md5);
+    assert.equal(after.history_id_checksum, official.history_id_checksum);
+    assert.equal(after.history_to_golfer_map_md5, official.history_to_golfer_map_md5);
+  });
+
+  it('admin can save announcements, awards, settings, and assignments; others stay blocked', async () => {
+    const award = await pg.rpc(db, admin, 'admin_insert_special_award', [JSON.stringify({
+      season: 2026, title: 'Fake Closest to Pin', winner_name: `${FAKE_PREFIX}Screen Regular`, created_by: 'test'
+    })]);
+    assert.equal(award.title, 'Fake Closest to Pin');
+
+    const created = await pg.rpc(db, admin, 'admin_ensure_league_player', [`${FAKE_PREFIX}Brand New Profile`]);
+    assert.equal(created.created, true);
+    const again = await pg.rpc(db, admin, 'admin_ensure_league_player', [`${FAKE_PREFIX}Brand New Profile`]);
+    assert.equal(again.created, false);
+    assert.equal(again.id, created.id);
+
+    const added = await pg.rpc(db, admin, 'admin_add_today_player', [`${FAKE_PREFIX}Walk-in`, 2, false]);
+    assert.equal(added.status, 'approved');
+    const assigned = await pg.rpc(db, admin, 'admin_apply_player_assignment', [added.id, 2, true]);
+    assert.equal(assigned.is_captain, true);
+    assert.equal(assigned.team, 2);
+
+    const settings = await pg.rpc(db, admin, 'admin_update_settings', [JSON.stringify({ registration_closed: true, draft_mode: 'down_down_up' })]);
+    assert.equal(settings.registration_closed, true);
+
+    const posted = await pg.rpc(db, admin, 'admin_save_announcement', [null, 'Fake L1 banner', 'Practice round is on', 'normal', null, false]);
+    const announcementId = posted.id || posted.announcement_id || posted;
+    assert.ok(announcementId);
+    await pg.rpc(db, admin, 'admin_set_announcement_pinned', [Number(posted.id || posted), true]);
+    await pg.rpc(db, admin, 'admin_delete_announcement', [Number(posted.id || posted)]);
+
+    await pg.rpc(db, admin, 'admin_set_rosters_submitted', [true, [2]]);
+    const team2 = (await db.query(`select roster_submitted from public.teams where id = 2`)).rows[0];
+    assert.equal(team2.roster_submitted, true);
+
+    errHas(await pg.rpcErr(db, golfer, 'admin_insert_special_award', [JSON.stringify({ title: 'Nope' })]), 'admin_required|not_admin|permission denied|42501');
+    errHas(await pg.rpcErr(db, captain, 'admin_update_settings', [JSON.stringify({ registration_closed: false })]), 'admin_required|not_admin|permission denied|42501');
+  });
+
+  it('signed-in owner can upsert their profile; golfer and captain cannot upsert someone else', async () => {
+    const mine = await pg.rpc(db, golfer, 'upsert_player_profile', [golfer.leaguePlayerId, JSON.stringify({ nickname: 'Lefty', bio: 'Fake bio' })]);
+    assert.equal(mine.nickname, 'Lefty');
+    errHas(await pg.rpcErr(db, golfer, 'upsert_player_profile', [captain.leaguePlayerId, JSON.stringify({ nickname: 'Stolen' })]), 'not_allowed|admin_required');
+    errHas(await pg.rpcErr(db, null, 'upsert_player_profile', [golfer.leaguePlayerId, JSON.stringify({ nickname: 'Anon' })]), 'permission denied|not_signed_in|42501');
+    const asAdmin = await pg.rpc(db, admin, 'upsert_player_profile', [golfer.leaguePlayerId, JSON.stringify({ hometown: 'Testville' })]);
+    assert.equal(asAdmin.hometown, 'Testville');
+    assert.equal(asAdmin.nickname, 'Lefty');
+  });
+
+  it('admin can edit a fake history row but a successful daily restore never writes official history', async () => {
+    const fake = (await db.query(`
+      insert into public.game_history (player_name, name, game_date, date, season, total_points, money_won, finalized_by)
+      values ('${FAKE_PREFIX}History', '${FAKE_PREFIX}History', $1, $1, '2026', 10, 0, 'test')
+      returning id
+    `, [FINAL_DATE])).rows[0];
+    const updated = await pg.rpc(db, admin, 'admin_update_history_row', [fake.id, JSON.stringify({ total_points: 12, money_won: 20, finalized_by: 'Admin Edit' })]);
+    assert.equal(Number(updated.total_points), 12);
+    errHas(await pg.rpcErr(db, golfer, 'admin_update_history_row', [fake.id, JSON.stringify({ total_points: 99 })]), 'admin_required|permission denied|42501');
+    errHas(await pg.rpcErr(db, captain, 'admin_delete_history_row', [fake.id]), 'admin_required|permission denied|42501');
+    await pg.rpc(db, admin, 'admin_delete_history_row', [fake.id]);
+
+    const before = await fp(db);
+    const restoredPlayerId = crypto.randomUUID();
+    const result = await pg.rpc(db, admin, 'admin_restore_daily_backup', [JSON.stringify(dailyBackup({
+      players: [{
+        id: restoredPlayerId,
+        name: `${FAKE_PREFIX}Restored Player`,
+        status: 'approved',
+        team: 1,
+        is_captain: true,
+        course: 'Cliffside Golf Club'
+      }]
+    }))]);
+    assert.equal(result.ok, true);
+    assert.equal(result.players, 1);
+    const today = (await db.query(`select name, is_captain, team from public.players`)).rows;
+    assert.equal(today.length, 1);
+    assert.equal(today[0].name, `${FAKE_PREFIX}Restored Player`);
+    const live = (await db.query(`select current_hole from public.live_team_scores where team_id = 1`)).rows[0];
+    assert.equal(live.current_hole, 3);
+    const after = await fp(db);
+    // Restore may create no official players; ensureLeague earlier added one Fake profile, so league_players can be > 13.
+    assert.equal(after.game_history_rows, 8);
+    assert.equal(after.game_history_md5, official.game_history_md5);
+    assert.equal(after.history_id_checksum, official.history_id_checksum);
+    assert.equal(after.history_to_golfer_map_md5, official.history_to_golfer_map_md5);
+    const officialIds = (await db.query(`select id from public.league_players order by id`)).rows.map(r => r.id);
+    const baselineIds = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/legacy-league.json'), 'utf8')).league_players.map(r => r.id);
+    for (const id of baselineIds) assert.ok(officialIds.includes(id), `missing official golfer ${id}`);
+    // day-state restore must not have deleted official golfers
+    assert.equal(before.game_history_md5, official.game_history_md5);
+  });
+});

@@ -4941,13 +4941,9 @@
 
       if (options.remote !== false && notificationDbAvailable) {
         try {
-          const result = await window.supabaseClient
-            .from(NOTIFICATIONS_TABLE)
-            .insert([item])
-            .select()
-            .single();
-
-          if (result?.error) throw result.error;
+          if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+          const posted = await MGC_L1.notify(item.type, item.title, item.message, item.target || 'admin');
+          const result = { data: { ...item, id: posted?.id } };
 
           // Sync through the same DB path used by every device.
           // This prevents local-only notifications and duplicate bell entries.
@@ -5240,20 +5236,8 @@
     async function testRealtimeOnlyNotification() {
       try {
         notificationDbAvailable = true;
-        const result = await window.supabaseClient
-          .from(NOTIFICATIONS_TABLE)
-          .insert([{
-            type: 'debug',
-            title: '🧪 Debug Test',
-            message: 'Inserted directly into Supabase from ' + getAdminDeviceId(),
-            target: 'admin',
-            is_read: false,
-            created_at: new Date().toISOString()
-          }])
-          .select()
-          .single();
-
-        if (result?.error) throw result.error;
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.notify('debug', '🧪 Debug Test', 'Inserted via admin RPC from ' + getAdminDeviceId(), 'admin');
         notificationLastError = '';
         await syncNotificationsFromDb({ announceNew: true, force: true });
         refreshNotificationDebugPanel();
@@ -5303,14 +5287,15 @@
       const teamsResult = await db(window.supabaseClient.from('teams').select('*').order('id'), 'Load teams');
       if (!teamsResult.data || teamsResult.data.length === 0) {
         try {
-          await db(window.supabaseClient.from('teams').insert([
-            { team_number: 1, team_name: 'Team 1' },
-            { team_number: 2, team_name: 'Team 2' },
-            { team_number: 3, team_name: 'Team 3' },
-            { team_number: 4, team_name: 'Team 4' },
-            { team_number: 5, team_name: 'Team 5' }
-          ]), 'Seed teams');
+          if (window.MGC_L1) {
+            await MGC_L1.ensureBaseData();
+            const seeded = await db(window.supabaseClient.from('teams').select('*').order('id'), 'Reload seeded teams');
+            teamsResult.data = seeded.data || [];
+          } else {
+            console.warn('Teams table is empty; a signed-in admin must seed base data.');
+          }
         } catch (err) {
+          console.warn('Could not seed teams', err);
         }
       }
 
@@ -5318,9 +5303,15 @@
       const settingsRow = settingsResult.data?.[0] || null;
       if (!settingsRow) {
         try {
-          await db(window.supabaseClient.from('settings').insert([DEFAULT_SETTINGS]), 'Seed settings');
-          appState.settingsLiveEnabled = true;
-          appState.settings = { ...appState.settings, ...DEFAULT_SETTINGS };
+          if (window.MGC_L1) await MGC_L1.ensureBaseData();
+          const seeded = await db(window.supabaseClient.from('settings').select('*').eq('key', SETTINGS_KEY).limit(1), 'Reload seeded settings');
+          if (seeded.data?.[0]) {
+            appState.settingsLiveEnabled = true;
+            appState.settings = { ...appState.settings, ...DEFAULT_SETTINGS, ...seeded.data[0] };
+          } else {
+            appState.settingsLiveEnabled = false;
+            console.warn('Settings row is missing; a signed-in admin must seed base data.');
+          }
         } catch (err) {
           appState.settingsLiveEnabled = false;
         }
@@ -5681,18 +5672,13 @@
       if (cancelBtn) cancelBtn.style.display = '';
     }
 
-    async function saveAnnouncementPayload(payload, editId) {
-      const table = window.supabaseClient.from(ANNOUNCEMENTS_TABLE);
-      let result = editId && !String(editId).startsWith('local-')
-        ? await table.update(payload).eq('id', editId)
-        : await table.insert([{ ...payload, created_by:'admin' }]);
-      if (result?.error && /expires_at/i.test(result.error.message || '')) {
-        const fallback = { ...payload }; delete fallback.expires_at;
-        result = editId && !String(editId).startsWith('local-')
-          ? await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).update(fallback).eq('id', editId)
-          : await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).insert([{ ...fallback, created_by:'admin' }]);
+    async function saveAnnouncementPayload(payload, editId, shouldNotify = false) {
+      if (window.MGCNotify) {
+        const viaServer = await window.MGCNotify.saveAnnouncement(payload, editId, shouldNotify);
+        if (viaServer) return viaServer;
       }
-      if (result?.error) throw result.error;
+      if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+      return MGC_L1.saveAnnouncement(payload, editId, shouldNotify);
     }
 
     async function saveAnnouncement() {
@@ -5751,8 +5737,8 @@
         if (appState.announcementsDbAvailable && !String(id).startsWith('local-')) {
           const viaServer = window.MGCNotify ? await window.MGCNotify.setPinned(id, nextPriority === 'pinned') : false;
           if (!viaServer) {
-            const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).update({ priority:nextPriority, pinned:nextPriority === 'pinned' }).eq('id', id);
-            if (result?.error) throw result.error;
+            if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+            await MGC_L1.setAnnouncementPinned(id, nextPriority === 'pinned');
           }
           await loadAnnouncements();
         } else {
@@ -5769,8 +5755,8 @@
         if (appState.announcementsDbAvailable && !String(id).startsWith('local-')) {
           const viaServer = window.MGCNotify ? await window.MGCNotify.deleteAnnouncement(id) : false;
           if (!viaServer) {
-            const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).delete().eq('id', id);
-            if (result?.error) throw result.error;
+            if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+            await MGC_L1.deleteAnnouncement(id);
           }
           await loadAnnouncements();
         } else {
@@ -6451,7 +6437,7 @@ async function saveUniversalProfileDetails(event){
   event?.preventDefault?.(); const player=universalPlayerById(appState.universalProfilePlayerId); if(!player)return;
   const canEdit=String(getMyPermanentLeaguePlayer()?.id||'')===String(player.id)||isAdminDevice?.(); if(!canEdit)return;
   const status=document.getElementById('upp-save-status'); const payload={player_id:player.id,nickname:String(document.getElementById('upp-edit-nickname')?.value||'').trim(),hometown:String(document.getElementById('upp-edit-hometown')?.value||'').trim(),favorite_course:String(document.getElementById('upp-edit-favorite-course')?.value||'').trim(),bio:String(document.getElementById('upp-edit-bio')?.value||'').trim(),updated_at:new Date().toISOString()};
-  try{if(status)status.textContent='Saving profile...'; const {data,error}=await window.supabaseClient.from('player_profiles').upsert(payload,{onConflict:'player_id'}).select().single(); if(error)throw error; appState.playerProfiles[String(player.id)]={...(appState.playerProfiles[String(player.id)]||{}),...(data||payload)}; localStorage.removeItem(universalProfileLocalKey(player.id)); showToast?.('Player profile updated.','success'); renderUniversalPlayerProfile();}
+  try{if(status)status.textContent='Saving profile...'; if(!window.MGC_L1) throw new Error('L1 write helper is not loaded.'); const data=await MGC_L1.upsertPlayerProfile(player.id, payload); appState.playerProfiles[String(player.id)]={...(appState.playerProfiles[String(player.id)]||{}),...(data||payload)}; localStorage.removeItem(universalProfileLocalKey(player.id)); showToast?.('Player profile updated.','success'); renderUniversalPlayerProfile();}
   catch(err){try{localStorage.setItem(universalProfileLocalKey(player.id),JSON.stringify(payload));}catch(_){} if(status)status.textContent='Cloud save failed; changes are temporarily saved on this device.'; console.error('Profile detail save failed:',err);}
 }
 
@@ -6482,7 +6468,7 @@ async function handleUniversalProfilePhoto(event){
   if(!file.type.startsWith('image/')){showToast?.('Choose an image file.','warning');event.target.value='';return;} if(file.size>5*1024*1024){showToast?.('Photo must be under 5 MB.','warning');event.target.value='';return;}
   const status=document.getElementById('upp-upload-status'); if(status)status.textContent='Uploading photo...';
   const reader=new FileReader(); reader.onload=()=>{try{localStorage.setItem(universalPhotoLocalKey(player.id),reader.result);}catch(_){} const av=document.getElementById('upp-avatar');if(av)av.innerHTML=`<img src="${reader.result}" alt="${escapeHtml(player.name)}">`;}; reader.readAsDataURL(file);
-  try{const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg'; const path=`${player.id}/profile.${ext}`; const bucket=window.supabaseClient.storage.from('player-profile-photos'); const {error:uploadError}=await bucket.upload(path,file,{upsert:true,contentType:file.type,cacheControl:'3600'}); if(uploadError)throw uploadError; const {data:urlData}=bucket.getPublicUrl(path); const photoUrl=`${urlData?.publicUrl||''}?v=${Date.now()}`; const payload={player_id:player.id,profile_photo_url:photoUrl,updated_at:new Date().toISOString()}; const {data,error}=await window.supabaseClient.from('player_profiles').upsert(payload,{onConflict:'player_id'}).select().single(); if(error)throw error; appState.playerProfiles[String(player.id)]={...(appState.playerProfiles[String(player.id)]||{}),...(data||payload)}; localStorage.removeItem(universalPhotoLocalKey(player.id)); showToast?.('Profile photo updated.','success'); renderUniversalPlayerProfile();}
+  try{const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg'; const path=`${player.id}/profile.${ext}`; const bucket=window.supabaseClient.storage.from('player-profile-photos'); const {error:uploadError}=await bucket.upload(path,file,{upsert:true,contentType:file.type,cacheControl:'3600'}); if(uploadError)throw uploadError; const {data:urlData}=bucket.getPublicUrl(path); const photoUrl=`${urlData?.publicUrl||''}?v=${Date.now()}`; const payload={player_id:player.id,profile_photo_url:photoUrl,updated_at:new Date().toISOString()}; if(!window.MGC_L1) throw new Error('L1 write helper is not loaded.'); const data=await MGC_L1.upsertPlayerProfile(player.id, payload); appState.playerProfiles[String(player.id)]={...(appState.playerProfiles[String(player.id)]||{}),...(data||payload)}; localStorage.removeItem(universalPhotoLocalKey(player.id)); showToast?.('Profile photo updated.','success'); renderUniversalPlayerProfile();}
   catch(err){if(status)status.textContent='Photo upload failed. Preview remains only on this device.';console.error('Profile photo save failed:',err);} finally{event.target.value='';}
 }
 
@@ -6661,8 +6647,8 @@ async function saveManualAward() {
   if(status)status.textContent='Saving award...';
   try {
     const payload={season:Number(currentLeagueSeason()),title,description,player_id:playerId,winner_name:playerName,created_by:'admin'};
-    const result=await window.supabaseClient.from(SPECIAL_AWARDS_TABLE).insert([payload]).select().single();
-    if(result?.error) throw result.error;
+    if(!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+    const result={data: await MGC_L1.insertSpecialAward(payload)};
     document.getElementById('manual-award-title').value=''; document.getElementById('manual-award-description').value=''; select.value='';
     await recordActivity('award','Special Award Added',`${title} — ${playerName}`,{icon:'🏆',actor:'Admin'});
     await renderAdminAwards(); if(status)status.textContent='Award saved.';
@@ -6863,17 +6849,10 @@ async function loadLegacySheetAverages(mount) {
 
       let leaguePlayer = existingLeaguePlayer;
       if (!leaguePlayer?.id) {
-        const { data: createdLeaguePlayer, error: createError } = await window.supabaseClient
-          .from('league_players')
-          .insert([{
-            name: cleanDisplayName,
-            normalized_name: normalizedName
-          }])
-          .select('id, name')
-          .single();
-
-        if (createError) throw createError;
-        leaguePlayer = createdLeaguePlayer;
+        // Creating a permanent profile is an admin-only server action (walk-ups stay pending).
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const createdLeaguePlayer = await MGC_L1.ensureLeaguePlayer(cleanDisplayName);
+        leaguePlayer = { id: createdLeaguePlayer.id, name: createdLeaguePlayer.name };
       }
 
       localStorage.setItem('gmg_league_player_id', String(leaguePlayer.id));
@@ -7162,19 +7141,12 @@ async function adminApplyPlayerTeamCount() {
   const count = Math.max(2, Math.min(5, Number(select?.value || 4)));
 
   try {
-    const result = await db(
-      window.supabaseClient
-        .from('settings')
-        .update({ team_mode: 'manual', num_teams: count, teams_submitted: false })
-        .eq('key', SETTINGS_KEY)
-        .select(),
-      'Admin manual team-count override'
-    );
-
+    if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+    const saved = await MGC_L1.updateSettings({ team_mode: 'manual', num_teams: count, teams_submitted: false });
     appState.teamMode = 'manual';
     appState.numTeams = count;
     appState.selectedNumTeams = count;
-    if (result.data?.[0]) appState.settings = { ...appState.settings, ...result.data[0] };
+    if (saved) appState.settings = { ...appState.settings, ...saved };
 
     await loadAllData();
     renderAdminPlayers();
@@ -7191,19 +7163,12 @@ async function adminRestoreAutoTeamCount() {
   try {
     const autoCount = getAutoTeamCount();
 
-    const result = await db(
-      window.supabaseClient
-        .from('settings')
-        .update({ team_mode: 'auto', num_teams: autoCount, teams_submitted: false })
-        .eq('key', SETTINGS_KEY)
-        .select(),
-      'Restore automatic team count'
-    );
-
+    if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+    const saved = await MGC_L1.updateSettings({ team_mode: 'auto', num_teams: autoCount, teams_submitted: false });
     appState.teamMode = 'auto';
     appState.numTeams = autoCount;
     appState.selectedNumTeams = autoCount;
-    if (result.data?.[0]) appState.settings = { ...appState.settings, ...result.data[0] };
+    if (saved) appState.settings = { ...appState.settings, ...saved };
 
     await loadAllData();
     renderAdminPlayers();
@@ -7841,18 +7806,9 @@ async function saveAdminDraftSettings() {
   try {
     if (status) status.textContent = 'Saving shared picking order...';
 
-    const result = await db(
-      window.supabaseClient
-        .from('settings')
-        .update(payload)
-        .eq('key', SETTINGS_KEY)
-        .select(),
-      'Save shared captain picking order'
-    );
-
-    if (result.data?.[0]) {
-      appState.settings = { ...appState.settings, ...result.data[0] };
-    }
+    if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+    const saved = await MGC_L1.updateSettings(payload);
+    if (saved) appState.settings = { ...appState.settings, ...saved };
 
     await loadAllData();
 
@@ -7874,22 +7830,13 @@ async function saveAdminDraftSettings() {
 async function useSavedDraftDefault() {
   const defaults = getSavedDraftDefaultSettings();
   try {
-    const result = await db(
-      window.supabaseClient
-        .from('settings')
-        .update({
-          draft_mode: defaults.mode,
-          draft_first_team: defaults.firstTeam,
-          draft_custom_sequence: defaults.customSequence
-        })
-        .eq('key', SETTINGS_KEY)
-        .select(),
-      'Restore saved draft default'
-    );
-
-    if (result.data?.[0]) {
-      appState.settings = { ...appState.settings, ...result.data[0] };
-    }
+    if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+    const saved = await MGC_L1.updateSettings({
+      draft_mode: defaults.mode,
+      draft_first_team: defaults.firstTeam,
+      draft_custom_sequence: defaults.customSequence
+    });
+    if (saved) appState.settings = { ...appState.settings, ...saved };
 
     await loadAllData();
     alert(`Saved default restored: ${draftModeLabel(defaults.mode)}.`);
@@ -10189,14 +10136,9 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
       if (existing?.error) throw existing.error;
       if (existing?.data?.id) return existing.data;
 
-      const created = await window.supabaseClient
-        .from('league_players')
-        .insert([{ name: displayName, normalized_name: normalizedName }])
-        .select('id, name, normalized_name')
-        .single();
-
-      if (created?.error) throw created.error;
-      return created.data;
+      if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+      const created = await MGC_L1.ensureLeaguePlayer(displayName);
+      return { id: created.id, name: created.name, normalized_name: normalizedName };
     }
 
     function renderAdminManualPlayerTeams() {
@@ -10241,19 +10183,8 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
           device_token: null
         };
 
-        const inserted = await db(
-          window.supabaseClient.from('players').insert([payload]).select('*').single(),
-          'Admin manually add player'
-        );
-
-        const player = inserted?.data || payload;
-
-        if (makeCaptain && teamId && player?.id) {
-          await db(
-            window.supabaseClient.from('teams').update({ captain_id: player.id }).eq('id', teamId),
-            'Admin assign manual captain'
-          );
-        }
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const player = await MGC_L1.addTodayPlayer(name, teamId || null, makeCaptain);
 
         await recordActivity(
           'player',
@@ -10375,27 +10306,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
     }
 
     async function insertAdaptiveHistoryRow(table, fullPayload) {
-      const payload = { ...fullPayload };
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const result = await window.supabaseClient.from(table).insert([payload]).select('*').single();
-        if (!result?.error) return result.data || payload;
-
-        const badColumn = unknownColumnFromError(result.error);
-        if (badColumn && Object.prototype.hasOwnProperty.call(payload, badColumn)) {
-          delete payload[badColumn];
-          continue;
-        }
-
-        // H1: a unique (golfer, date) index means a second finalize is an update, not a new row.
-        const code = result.error?.code || result.error?.details || '';
-        const msg = String(result.error?.message || result.error || '');
-        if (code === '23505' || /duplicate key value|already exists/i.test(msg)) {
-          const existing = await findHistoryRowForPayload(table, payload);
-          if (existing?.id) return updateAdaptiveHistoryRow(table, existing.id, payload);
-        }
-        throw result.error;
-      }
-      throw new Error(`Could not match the ${table} history schema.`);
+      throw new Error('Direct history inserts are locked. Use Admin → Finalize Round (MGC_L1.finalizeRound).');
     }
 
     async function findHistoryRowForPayload(table, payload) {
@@ -10420,20 +10331,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
 
 
     async function updateAdaptiveHistoryRow(table, rowId, fullPayload) {
-      const payload = { ...fullPayload };
-      delete payload.created_at;
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const result = await window.supabaseClient.from(table).update(payload).eq('id', rowId).select('*').single();
-        if (!result?.error) return result.data || { id: rowId, ...payload };
-
-        const badColumn = unknownColumnFromError(result.error);
-        if (badColumn && Object.prototype.hasOwnProperty.call(payload, badColumn)) {
-          delete payload[badColumn];
-          continue;
-        }
-        throw result.error;
-      }
-      throw new Error(`Could not update the ${table} history row.`);
+      throw new Error('Direct history updates are locked. Use Admin league-record save (MGC_L1.updateHistoryRow).');
     }
 
     async function resolveLeagueHistoryTable() {
@@ -10740,8 +10638,11 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
           total_win: totalWinRaw === '' ? 0 : Number(totalWinRaw) ? 1 : 0,
           finalized_by: 'Admin Edit', finalized_at: new Date().toISOString()
         };
-        const result = await window.supabaseClient.from(LEAGUE_HISTORY_TABLE).update(payload).eq('id', rowId).select('*').single();
-        if (result?.error) throw result.error;
+        const existing = (appState.leagueHistory || []).find(r => String(r.id) === String(rowId));
+        const existingDate = String(existing?.game_date || existing?.date || '').slice(0, 10);
+        if (existingDate === '2026-09-01' && !confirm('This is an official 2026-09-01 league history record.\n\nOnly continue if you intend to edit official history (for example, to fix a typo).')) return;
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const result = { data: await MGC_L1.updateHistoryRow(rowId, payload) };
         await recordActivity('results','League Record Edited',`${playerNameFromRow(result.data || {})} official league record was edited by Admin.`,{ icon:'✏️', actor:'Admin' });
         await loadAdminLeagueRecords();
         showToast?.('League record updated.','success');
@@ -10753,9 +10654,10 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
 
     async function deleteLeagueRecord(rowId, playerName, date) {
       if (!confirm(`Delete ${playerName}'s official league record for ${date}?\n\nThis does NOT delete the permanent player profile.`)) return;
+      if (String(date || '').slice(0, 10) === '2026-09-01' && !confirm('This is an official 2026-09-01 league history record.\n\nOnly continue if you intend to delete official history.')) return;
       try {
-        const result = await window.supabaseClient.from(LEAGUE_HISTORY_TABLE).delete().eq('id', rowId);
-        if (result?.error) throw result.error;
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.deleteHistoryRow(rowId);
         await recordActivity('results','League Record Deleted',`${playerName}'s ${date} league record was deleted by Admin.`,{ icon:'🗑️', actor:'Admin' });
         await loadAdminLeagueRecords();
       } catch (err) {
@@ -10768,9 +10670,10 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
       const date = document.getElementById('league-record-date-filter')?.value || '';
       if (!date) { alert('Select a round date first.'); return; }
       if (!confirm(`Delete ALL official league records for ${date}?\n\nThis removes the test/finalized round from league history but keeps every permanent player.`)) return;
+      if (String(date || '').slice(0, 10) === '2026-09-01' && !confirm('This date is official 2026-09-01 league history.\n\nOnly continue if you intend to delete that official round.')) return;
       try {
-        const result = await window.supabaseClient.from(LEAGUE_HISTORY_TABLE).delete().eq('game_date', date);
-        if (result?.error) throw result.error;
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.deleteHistoryDate(date);
         localStorage.removeItem(roundFinalizedLocalKey(date));
         await recordActivity('results','League Round Deleted',`All official league records for ${date} were deleted by Admin.`,{ icon:'🗑️', actor:'Admin' });
         await loadAdminLeagueRecords();
@@ -10798,13 +10701,14 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
 
 async function toggleCaptain(id, makeCaptain) {
   try {
-    await db(
-      window.supabaseClient
-        .from('players')
-        .update({ is_captain: makeCaptain })
-        .eq('id', id),
-      'Toggle captain'
-    );
+    if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+    const player = appState.players.find(p => String(p.id) === String(id));
+    const teamId = player?.team || appState.teams.find(t => String(t.captain_id || '') === String(id))?.id || null;
+    if (makeCaptain && !teamId) {
+      alert('Assign a team before making this player a captain.');
+      return;
+    }
+    await MGC_L1.applyPlayerAssignment(id, teamId || null, !!makeCaptain);
 
     appState.players = appState.players.map(p =>
       String(p.id) === String(id)
@@ -10968,44 +10872,8 @@ async function toggleCaptain(id, makeCaptain) {
       }
 
       try {
-        const oldCaptainTeam = appState.teams.find(t => String(t.captain_id || '') === String(playerId));
-
-        // If this player used to captain another team, clear only the captain slot.
-        if (oldCaptainTeam && (!teamId || String(oldCaptainTeam.id) !== String(teamId))) {
-          await db(
-            window.supabaseClient.from('teams').update({ captain_id: null }).eq('id', oldCaptainTeam.id),
-            'Clear previous captain assignment'
-          );
-        }
-
-        if (makeCaptain && teamId) {
-          const targetTeam = appState.teams.find(t => String(t.id) === String(teamId));
-          const replacedCaptainId = targetTeam?.captain_id ? String(targetTeam.captain_id) : '';
-
-          // Demote the old captain to a regular player on that same team.
-          if (replacedCaptainId && replacedCaptainId !== String(playerId)) {
-            await db(
-              window.supabaseClient.from('players').update({ is_captain: false, team: teamId }).eq('id', replacedCaptainId),
-              'Demote replaced captain'
-            );
-          }
-
-          await db(
-            window.supabaseClient.from('players').update({ team: teamId, is_captain: true }).eq('id', playerId),
-            'Assign player as captain'
-          );
-
-          await db(
-            window.supabaseClient.from('teams').update({ captain_id: playerId }).eq('id', teamId),
-            'Assign team captain'
-          );
-        } else {
-          await db(
-            window.supabaseClient.from('players').update({ team: teamId, is_captain: false }).eq('id', playerId),
-            'Assign player to team'
-          );
-        }
-
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.applyPlayerAssignment(playerId, teamId, makeCaptain);
         await loadAllData();
 
         await recordActivity(
@@ -11029,37 +10897,14 @@ async function toggleCaptain(id, makeCaptain) {
         const player = appState.players.find(p => String(p.id) === String(playerId));
         if (!player) return;
 
-        const oldCaptainTeam = appState.teams.find(t => String(t.captain_id || '') === String(playerId));
-
-        if (!teamId) {
-          if (oldCaptainTeam) {
-            await db(window.supabaseClient.from('teams').update({ captain_id: null }).eq('id', oldCaptainTeam.id), 'Remove old captain team');
-          }
-          await db(window.supabaseClient.from('players').update({ is_captain: false, team: null }).eq('id', playerId), 'Remove captain');
-          await loadAllData();
-          return;
-        }
-
-        const nextTeamId = parseInt(teamId, 10);
-        if (!isActiveTeamId(nextTeamId)) {
+        const nextTeamId = teamId ? parseInt(teamId, 10) : null;
+        if (nextTeamId && !isActiveTeamId(nextTeamId)) {
           alert('That team is not active under the current Auto/Manual team setting.');
           renderAdminPlayers();
           return;
         }
-        const targetTeam = appState.teams.find(t => String(t.id) === String(nextTeamId));
-        const oldTeamCaptainId = targetTeam?.captain_id ? String(targetTeam.captain_id) : '';
-
-        if (oldCaptainTeam && String(oldCaptainTeam.id) !== String(nextTeamId)) {
-          await db(window.supabaseClient.from('teams').update({ captain_id: null }).eq('id', oldCaptainTeam.id), 'Clear previous captain team');
-        }
-
-        if (oldTeamCaptainId && oldTeamCaptainId !== String(playerId)) {
-          await db(window.supabaseClient.from('players').update({ is_captain: false, team: null }).eq('id', oldTeamCaptainId), 'Clear replaced captain');
-        }
-
-        await db(window.supabaseClient.from('players').update({ is_captain: true, team: nextTeamId }).eq('id', playerId), 'Assign captain to team');
-        await db(window.supabaseClient.from('teams').update({ captain_id: playerId }).eq('id', nextTeamId), 'Set team captain');
-
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.applyPlayerAssignment(playerId, nextTeamId, !!nextTeamId);
         await loadAllData();
       } catch (err) {
         alert(`Could not assign captain: ${formatError(err)}`);
@@ -11070,7 +10915,9 @@ async function toggleCaptain(id, makeCaptain) {
     async function changeTeam(id, teamId){
       try {
         const nextTeam = teamId === '' ? null : parseInt(teamId, 10);
-        await db(window.supabaseClient.from('players').update({ team: nextTeam }).eq('id', id), 'Change team');
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const player = appState.players.find(p => String(p.id) === String(id));
+        await MGC_L1.applyPlayerAssignment(id, nextTeam, !!(player && isCaptainPlayer(player) && nextTeam));
         appState.players = appState.players.map(p => String(p.id) === String(id) ? { ...p, team: nextTeam } : p);
         renderHome();
         renderAdminPlayers();
@@ -11253,23 +11100,14 @@ async function toggleCaptain(id, makeCaptain) {
         : getAutoTeamCount();
 
       try {
-        const result = await db(
-          window.supabaseClient.from('settings').update({
-            team_mode: appState.teamMode,
-            num_teams: appState.numTeams,
-            teams_submitted: false
-          }).eq('key', SETTINGS_KEY).select(),
-          'Save team settings for all devices'
-        );
-        if (result.data?.[0]) appState.settings = { ...appState.settings, ...result.data[0] };
-
-        await db(
-          window.supabaseClient
-            .from('teams')
-            .update({ roster_submitted: false, roster_submitted_at: null })
-            .not('id', 'is', null),
-          'Reset roster submissions after team settings change'
-        );
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const saved = await MGC_L1.updateSettings({
+          team_mode: appState.teamMode,
+          num_teams: appState.numTeams,
+          teams_submitted: false
+        });
+        if (saved) appState.settings = { ...appState.settings, ...saved };
+        await MGC_L1.setRostersSubmitted(false);
 
         await loadAllData();
         renderCaptainTeamsPage();
@@ -11287,31 +11125,15 @@ async function toggleCaptain(id, makeCaptain) {
           return;
         }
 
-        for (const team of activeTeams) {
-          await db(
-            window.supabaseClient
-              .from('teams')
-              .update({ roster_submitted: true, roster_submitted_at: new Date().toISOString() })
-              .eq('id', team.id),
-            'Admin submit team roster'
-          );
-        }
-
-        const result = await db(
-          window.supabaseClient
-            .from('settings')
-            .update({
-              team_mode: appState.teamMode || 'auto',
-              num_teams: getActiveTeamCount(),
-              teams_submitted: true
-            })
-            .eq('key', SETTINGS_KEY)
-            .select(),
-          'Admin submit all teams'
-        );
-
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const saved = await MGC_L1.updateSettings({
+          team_mode: appState.teamMode || 'auto',
+          num_teams: getActiveTeamCount(),
+          teams_submitted: true
+        });
+        await MGC_L1.setRostersSubmitted(true, activeTeams.map(t => t.id));
         appState.teamsSubmitted = true;
-        if (result.data?.[0]) appState.settings = { ...appState.settings, ...result.data[0] };
+        if (saved) appState.settings = { ...appState.settings, ...saved };
 
         await loadAllData();
         renderHome();
@@ -11337,33 +11159,20 @@ async function toggleCaptain(id, makeCaptain) {
         if (!player) return;
         const teamId = player.team;
 
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
         if (value === 'yes') {
           let effectiveTeamId = teamId;
           if (!effectiveTeamId) {
             const linkedTeam = appState.teams.find(t => String(t.captain_id || '') === String(playerId));
             effectiveTeamId = linkedTeam?.id || null;
           }
-
-          if (effectiveTeamId) {
-            await db(window.supabaseClient.from('teams').update({ captain_id: playerId }).eq('id', effectiveTeamId), 'Set team captain');
-            await db(window.supabaseClient.from('players').update({ is_captain: true, team: Number(effectiveTeamId) }).eq('id', playerId), 'Set captain as team player');
-            appState.teams = appState.teams.map(t => String(t.id) === String(effectiveTeamId) ? { ...t, captain_id: playerId } : t);
-            appState.players = appState.players.map(p => String(p.id) === String(playerId) ? { ...p, is_captain: true, team: Number(effectiveTeamId) } : p);
-          } else {
-            await db(window.supabaseClient.from('players').update({ is_captain: true }).eq('id', playerId), 'Set player captain');
-            appState.players = appState.players.map(p => String(p.id) === String(playerId) ? { ...p, is_captain: true } : p);
+          if (!effectiveTeamId) {
+            alert('Assign a team before making this player a captain.');
+            return;
           }
+          await MGC_L1.applyPlayerAssignment(playerId, Number(effectiveTeamId), true);
         } else {
-          if (teamId) {
-            const team = appState.teams.find(t => String(t.id) === String(teamId));
-            if (team && String(team.captain_id) === String(playerId)) {
-              await db(window.supabaseClient.from('teams').update({ captain_id: null }).eq('id', teamId), 'Clear team captain');
-              appState.teams = appState.teams.map(t => String(t.id) === String(teamId) ? { ...t, captain_id: null } : t);
-            }
-          }
-
-          await db(window.supabaseClient.from('players').update({ is_captain: false }).eq('id', playerId), 'Clear player captain');
-          appState.players = appState.players.map(p => String(p.id) === String(playerId) ? { ...p, is_captain: false } : p);
+          await MGC_L1.applyPlayerAssignment(playerId, teamId || null, false);
         }
 
         await recordActivity('captain', value === 'yes' ? 'Captain Assigned' : 'Captain Removed', `${player.name} ${value === 'yes' ? 'was assigned as a captain' : 'is no longer a captain'}.`, { icon:'👑', actor:'Admin' });
@@ -11473,16 +11282,8 @@ async function toggleCaptain(id, makeCaptain) {
           return;
         }
 
-        const updateResult = await db(
-          window.supabaseClient
-            .from('settings')
-            .update({ open_time: openTime, cutoff_time: cutoffTime })
-            .eq('key', SETTINGS_KEY)
-            .select(),
-          'Save settings'
-        );
-
-        const savedRow = updateResult.data?.[0];
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const savedRow = await MGC_L1.updateSettings({ open_time: openTime, cutoff_time: cutoffTime });
         if (savedRow) {
           appState.settings = {
             ...appState.settings,
@@ -11528,18 +11329,10 @@ async function toggleCaptain(id, makeCaptain) {
     async function toggleRegistration() {
       try {
         const nextState = !appState.settings.registration_closed;
-        const result = await db(
-          window.supabaseClient
-            .from('settings')
-            .update({ registration_closed: nextState })
-            .eq('key', SETTINGS_KEY)
-            .select(),
-          'Toggle registration'
-        );
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        const saved = await MGC_L1.updateSettings({ registration_closed: nextState });
         appState.settings.registration_closed = nextState;
-        if (result.data?.[0]) {
-          appState.settings = { ...appState.settings, ...result.data[0] };
-        }
+        if (saved) appState.settings = { ...appState.settings, ...saved };
         if (window.MGCRegistration) await MGCRegistration.syncFromAdmin(null, null, nextState);
         renderHome();
         renderAdminPlayers();
@@ -11741,15 +11534,8 @@ async function toggleCaptain(id, makeCaptain) {
       }
       if (!confirm('Clear this team score?')) return;
       try {
-        await db(
-          window.supabaseClient.from('players').update({ score: null }).eq('team', parseInt(teamId, 10)),
-          'Clear team score'
-        );
-        await window.supabaseClient
-          .from(LIVE_TEAM_SCORES_TABLE)
-          .delete()
-          .eq('game_date', getTodayKey())
-          .eq('team_id', Number(teamId));
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.clearScores(parseInt(teamId, 10));
         localStorage.removeItem(getLiveScoreStorageKey(teamId));
         appState.players = appState.players.map(p => String(p.team) === String(teamId) ? { ...p, score: null } : p);
         renderAdminTeams();
@@ -11931,6 +11717,14 @@ async function toggleCaptain(id, makeCaptain) {
       if (!Array.isArray(data.teams)) throw new Error('Backup is missing teams.');
       if (!data.settings || typeof data.settings !== 'object') throw new Error('Backup is missing settings.');
       if (data.liveScores && typeof data.liveScores !== 'object') throw new Error('Backup live scores are invalid.');
+      const officialKeys = ['game_history', 'league_players', 'official_history', 'history', 'league_history'];
+      for (const key of officialKeys) {
+        const value = data[key];
+        const present = Array.isArray(value) ? value.length > 0 : !!(value && typeof value === 'object' && Object.keys(value).length);
+        if (present) {
+          throw new Error('This file contains official history or permanent profiles. Restore cannot change those records. Use a daily-state backup only.');
+        }
+      }
       return true;
     }
 
@@ -11960,7 +11754,9 @@ async function toggleCaptain(id, makeCaptain) {
         `Teams: ${teams}\n` +
         `Team mode: ${mode}\n` +
         `Submitted holes: ${submittedHoles}\n\n` +
-        `This will replace today's current players, teams, settings, and live scores.`
+        `This will replace today's current players, teams, settings, and live scores.\n` +
+        `It will NOT change official league history or permanent golfer profiles.\n` +
+        `On production, take a database backup first.`
       );
     }
 
@@ -11968,39 +11764,27 @@ async function toggleCaptain(id, makeCaptain) {
       validateBackupData(backup);
       const ok = confirm(getBackupPreviewText(backup));
       if (!ok) return;
+      const typed = prompt(
+        "Type RESTORE to confirm.\n\nThis replaces today's players, teams, settings, and live scores only.\nIt does NOT change official league history or permanent golfer profiles.\n\nOn production, take a database backup first."
+      );
+      if (String(typed || '').trim().toUpperCase() !== 'RESTORE') {
+        alert('Restore cancelled.');
+        return;
+      }
 
       setBackupStatus('Creating safety auto-save before restore...');
       saveAutoBackup('before-restore');
 
       try {
-        setBackupStatus('Restoring settings...');
-        const restoredSettings = {
-          ...DEFAULT_SETTINGS,
-          ...(backup.settings || {}),
-          key: SETTINGS_KEY
-        };
-        await db(window.supabaseClient.from('settings').upsert([restoredSettings], { onConflict: 'key' }), 'Restore settings');
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded. Sign in as an admin golfer.');
+        setBackupStatus('Restoring daily state...');
+        await MGC_L1.restoreDailyBackup(backup);
 
-        setBackupStatus('Restoring teams...');
-        for (const team of (backup.teams || [])) {
-          const row = { ...team };
-          await db(window.supabaseClient.from('teams').upsert([row], { onConflict: 'id' }), 'Restore teams');
-        }
-
-        setBackupStatus('Clearing current players...');
-        await db(window.supabaseClient.from('players').delete().not('id', 'is', null), 'Clear current players for restore');
-
-        if ((backup.players || []).length) {
-          setBackupStatus('Restoring players...');
-          await db(window.supabaseClient.from('players').insert(backup.players), 'Restore players');
-        }
-
-        setBackupStatus('Restoring live scores...');
+        setBackupStatus('Restoring local live scores...');
         (appState.teams || []).forEach(t => localStorage.removeItem(getLiveScoreStorageKey(t.id)));
         for (const [teamId, scoreData] of Object.entries(backup.liveScores || {})) {
           const restoredScore = scoreData || { currentHole: 1, scores: {} };
           localStorage.setItem(getLiveScoreStorageKey(teamId), JSON.stringify(restoredScore));
-          await persistTeamLiveScoreToDb(teamId, restoredScore);
         }
 
         appState.teamMode = backup.teamMode || 'auto';
@@ -12132,12 +11916,8 @@ async function toggleCaptain(id, makeCaptain) {
       if (!confirm(`Delete ${player.name}? This removes them from today\'s game.`)) return;
 
       try {
-        await db(window.supabaseClient.from('players').delete().eq('id', player.id), 'Delete selected player');
-
-        const captainTeams = appState.teams.filter(t => String(t.captain_id || '') === String(player.id));
-        if (captainTeams.length) {
-          await db(window.supabaseClient.from('teams').update({ captain_id: null }).eq('captain_id', player.id), 'Clear deleted captain from teams');
-        }
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.removeTodayPlayer(player.id);
 
         if (cleanName(appState.myPlayerName) === cleanName(player.name)) {
           appState.myPlayerName = '';
@@ -12161,7 +11941,8 @@ async function toggleCaptain(id, makeCaptain) {
       if (!confirm(`Clear ${pending.length} pending player(s)? Approved players will stay.`)) return;
 
       try {
-        await db(window.supabaseClient.from('players').delete().eq('status', 'pending'), 'Clear pending players');
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.clearPendingPlayers();
         await loadAllData();
         renderSystemTools();
         alert('Pending players cleared');
@@ -12173,8 +11954,8 @@ async function toggleCaptain(id, makeCaptain) {
     async function clearAllPlayers() {
       if (!confirm('Delete ALL players? This clears pending, approved, captains, and team assignments.')) return;
       try {
-        await db(window.supabaseClient.from('players').delete().not('id', 'is', null), 'Clear all players');
-        await db(window.supabaseClient.from('teams').update({ captain_id: null }).not('id', 'is', null), 'Clear all captains');
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.clearTodayPlayers();
         appState.myPlayerName = '';
         localStorage.removeItem('gmg_player_name');
         await loadAllData();
@@ -12188,12 +11969,8 @@ async function toggleCaptain(id, makeCaptain) {
     async function clearAllTeams() {
       if (!confirm('Clear all teams and captains? Players will stay approved, but team assignments will be removed.')) return;
       try {
-        await db(window.supabaseClient.from('players').update({ team: null, is_captain: false }).not('id', 'is', null), 'Clear player teams');
-        await db(window.supabaseClient.from('teams').update({
-          captain_id: null,
-          roster_submitted: false,
-          roster_submitted_at: null
-        }).not('id', 'is', null), 'Clear team captains and submissions');
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.clearAssignments();
         await loadAllData();
         renderSystemTools();
         alert('Teams and captains cleared');
@@ -12208,8 +11985,8 @@ async function toggleCaptain(id, makeCaptain) {
         (appState.teams || []).forEach(t => {
           localStorage.removeItem(getLiveScoreStorageKey(t.id));
         });
-        await clearTodayLiveScoresFromDb();
-        await db(window.supabaseClient.from('players').update({ score: null }).not('id', 'is', null), 'Clear player scores');
+        if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
+        await MGC_L1.clearScores();
         liveScoreState = { currentHole: 1, scores: {} };
         await loadAllData();
         renderScoreManagement();

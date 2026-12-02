@@ -55,3 +55,20 @@ grant all on all tables in schema public to anon, authenticated;
 -- drop table if exists public.access_tokens;
 -- drop table if exists public.daily_scorekeepers;
 -- drop table if exists public.daily_reset_log;
+
+-- Follow-up L1 admin-screen RPCs (20261202190000). Optional to drop after a grant rollback.
+-- NEVER drop game_history_one_linked_round or game_history_one_unlinked_round.
+-- NEVER delete or update public.game_history or public.league_players here.
+-- drop function if exists public.upsert_player_profile(uuid, jsonb);
+-- drop function if exists public.admin_insert_special_award(jsonb);
+-- drop function if exists public.admin_ensure_league_player(text);
+-- drop function if exists public.admin_add_today_player(text, integer, boolean);
+-- drop function if exists public.admin_apply_player_assignment(uuid, integer, boolean);
+-- drop function if exists public.admin_clear_pending_players();
+-- drop function if exists public.admin_clear_today_players();
+-- drop function if exists public.admin_clear_assignments();
+-- drop function if exists public.admin_clear_scores(integer);
+-- drop function if exists public.admin_set_rosters_submitted(boolean, integer[]);
+-- drop function if exists public.admin_ensure_base_data();
+-- drop function if exists public.admin_update_history_row(bigint, jsonb);
+-- drop function if exists public.admin_restore_daily_backup(jsonb);
