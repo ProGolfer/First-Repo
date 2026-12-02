@@ -94,3 +94,10 @@ Gabe said waiting for approval is no longer needed because each device is tagged
 still creates a pending request an admin must approve. This file would link the signed-in person immediately when they claim
 an unlinked legacy name. Already-linked names stay protected. Security flag: anyone who signs in and types an unlinked name
 would get that profile (and its history) right away. Admin unlink/relink remains for mistakes. Do not apply until Gabe says so.
+
+## game_history unique dates (H1) — NOT APPLIED, waiting for Gabe's OK
+File: `migrations/20261202160000_game_history_one_round_per_golfer.sql`. Additive unique indexes only
+(`league_player_id, game_date` for linked rows; normalized name + date for unlinked rows). Does not
+change any existing row. Frontend date-key / Eastern-time fixes live in `netlify/index.html` on
+`feature/security-h1-h4`. Do not apply this migration to production without a fresh OK. Do not enable
+`claim_autolink`.

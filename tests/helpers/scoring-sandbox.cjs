@@ -3,7 +3,7 @@ const { loadApp } = require('./load-app.cjs');
 
 const NAMES = [
   'CLIFFSIDE_HOLES', 'scoreToPoints', 'calculateHolePointsForScores', 'getHoleInfo',
-  'getTodayKey', 'getLiveScoreStorageKey', 'loadTeamLiveScore', 'getTeamMoneyTotals',
+  'mgcTimeZone', 'easternDateKey', 'easternStartOfDay', 'getTodayKey', 'getLiveScoreStorageKey', 'loadTeamLiveScore', 'getTeamMoneyTotals',
   'getPlayerScorecardData', 'getTeamName', 'getAutoTeamCount', 'getApprovedPlayers',
   'getApprovedPlayerCount', 'getActiveTeamCount', 'getActiveTeams', 'getTeamScoreRows',
   'formatMoneyAmount', 'splitPoolAmongTeams', 'calculateMoneyGamePayouts', 'getFinalRecapData'

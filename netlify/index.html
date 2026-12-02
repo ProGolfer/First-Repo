@@ -5798,7 +5798,7 @@ async function readFirstAvailableTable(tableNames, orderColumn = 'created_at') {
   return { table:null, rows:[] };
 }
 
-function currentLeagueSeason() { return String(new Date().getFullYear()); }
+function currentLeagueSeason() { return (typeof easternDateKey === 'function' ? easternDateKey(new Date()) : new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())).slice(0, 4); }
 function playerNameFromRow(row) { return row?.player_name || row?.name || row?.winner_name || row?.players?.name || 'Unknown Player'; }
 function historyStrokeScore(row) {
   const candidates = [
@@ -5959,9 +5959,12 @@ function calculateAutomaticSeasonAwards() {
 
 
 function seasonRowDate(row) {
-  const raw=row?.game_date || row?.date || row?.played_at || row?.created_at;
-  const date=raw ? new Date(raw) : null;
-  return date && !Number.isNaN(date.getTime()) ? date : null;
+  const key = typeof historyRowDateKey === 'function' ? historyRowDateKey(row) : '';
+  if (!key) return null;
+  const [y, m, d] = key.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  // Construct from the Eastern calendar date parts so Jan 1 stays year 1, not Dec 31.
+  return new Date(y, m - 1, d);
 }
 
 function seasonRows() {
@@ -8698,8 +8701,61 @@ const teamCount = getActiveTeamCount();
 
     let liveScoreState = { currentHole: 1, scores: {} };
 
+    function mgcTimeZone() {
+      return 'America/New_York';
+    }
+
+    // Calendar date in Eastern Time. DST-safe. Date-only strings (YYYY-MM-DD),
+    // including Postgres DATE values, are used as-is and never parsed as UTC midnight.
+    function easternDateKey(dateValue = new Date()) {
+      if (typeof dateValue === 'string') {
+        const s = dateValue.trim();
+        // Postgres DATE and other calendar-only values: never parse as UTC midnight.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      }
+      const d = dateValue instanceof Date ? dateValue : new Date(dateValue);
+      if (Number.isNaN(d.getTime())) {
+        if (typeof dateValue === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dateValue.trim())) {
+          return dateValue.trim().slice(0, 10);
+        }
+        return '';
+      }
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: mgcTimeZone(),
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(d);
+    }
+
+    // Instant of 00:00:00.000 America/New_York on the Eastern calendar date of dateValue.
+    function easternStartOfDay(dateValue = new Date()) {
+      const key = easternDateKey(dateValue);
+      if (!key) return null;
+      const fmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: mgcTimeZone(),
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'
+      });
+      const partsOf = (dt) => Object.fromEntries(fmt.formatToParts(dt).filter(p => p.type !== 'literal').map(p => [p.type, p.value]));
+      let guess = new Date(`${key}T05:00:00.000Z`);
+      for (let i = 0; i < 8; i++) {
+        const p = partsOf(guess);
+        const localKey = `${p.year}-${p.month}-${p.day}`;
+        const seconds = ((Number(p.hour) * 60 + Number(p.minute)) * 60) + Number(p.second);
+        if (localKey === key && seconds === 0) return guess;
+        if (localKey > key || (localKey === key && seconds > 0)) {
+          guess = new Date(guess.getTime() - (localKey === key ? seconds * 1000 : 3600000));
+        } else {
+          guess = new Date(guess.getTime() + 3600000);
+        }
+      }
+      return guess;
+    }
+
     function getTodayKey() {
-      return new Date().toISOString().slice(0, 10);
+      return easternDateKey(new Date());
     }
 
     function getLiveScoreStorageKey(teamId) {
@@ -10061,10 +10117,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
     const ROUND_FINALIZED_LOCAL_PREFIX = 'gmg_round_finalized_';
 
     function roundDateKey(dateValue = new Date()) {
-      if (typeof dateValue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return dateValue;
-      const d = dateValue instanceof Date ? dateValue : new Date(dateValue);
-      const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
-      return local.toISOString().slice(0, 10);
+      return easternDateKey(dateValue);
     }
 
     function roundFinalizedLocalKey(dateKey = roundDateKey()) {
@@ -10082,9 +10135,12 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
     function historyRowDateKey(row) {
       const raw = row?.game_date || row?.date || row?.played_at || row?.created_at;
       if (!raw) return '';
-      const d = new Date(raw);
-      return Number.isNaN(d.getTime()) ? String(raw).slice(0, 10) : roundDateKey(d);
+      const s = String(raw).trim();
+      // Postgres DATE and YYYY-MM-DD calendar values must not be parsed as UTC midnight.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      return easternDateKey(s);
     }
+
 
     function findOfficialHistoryRowForPlayer(player, dateKey) {
       const pid = String(player?.league_player_id || '');
@@ -10311,9 +10367,37 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
           delete payload[badColumn];
           continue;
         }
+
+        // H1: a unique (golfer, date) index means a second finalize is an update, not a new row.
+        const code = result.error?.code || result.error?.details || '';
+        const msg = String(result.error?.message || result.error || '');
+        if (code === '23505' || /duplicate key value|already exists/i.test(msg)) {
+          const existing = await findHistoryRowForPayload(table, payload);
+          if (existing?.id) return updateAdaptiveHistoryRow(table, existing.id, payload);
+        }
         throw result.error;
       }
       throw new Error(`Could not match the ${table} history schema.`);
+    }
+
+    async function findHistoryRowForPayload(table, payload) {
+      try {
+        const dateKey = payload.game_date || payload.date;
+        let query = window.supabaseClient.from(table).select('*').limit(20);
+        if (payload.league_player_id) query = query.eq('league_player_id', payload.league_player_id);
+        if (dateKey) query = query.eq('game_date', dateKey);
+        const result = await query;
+        if (result?.error) return null;
+        const rows = result.data || [];
+        if (payload.league_player_id) {
+          return rows.find(r => String(r.league_player_id) === String(payload.league_player_id)
+            && String(r.game_date || '').slice(0, 10) === String(dateKey).slice(0, 10)) || rows[0] || null;
+        }
+        const name = String(payload.player_name || payload.name || '').trim().toLowerCase();
+        return rows.find(r => String(r.player_name || r.name || '').trim().toLowerCase() === name) || null;
+      } catch (_) {
+        return null;
+      }
     }
 
 
@@ -12516,7 +12600,7 @@ async function resetDailyGameIfNeeded() {
   // was not enough because yesterday's registered names remained in players.
   // Only clear rows registered BEFORE today: a phone opening the app for the first time at 8 AM
   // must not wipe golfers who already registered at 6 AM.
-  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+  const startOfToday = (typeof easternStartOfDay === 'function' ? easternStartOfDay(new Date()) : null) || (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
   await db(
     window.supabaseClient
       .from('players')
