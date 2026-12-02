@@ -34,6 +34,7 @@ function migrationFiles(upTo) {
   return fs.readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
     .filter(f => !f.includes('add_players_auth_user_id'))   // already applied live; players.auth_user_id lives in legacy-schema
     .filter(f => !f.includes('push_trigger'))               // needs pg_net + Vault (Supabase only); send logic tested separately
+    .filter(f => !f.includes('claim_autolink'))              // not applied live; dedicated tests apply it on purpose
     .filter(f => !upTo || f <= upTo);
 }
 async function applyMigrations(db, upTo) {

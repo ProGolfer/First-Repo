@@ -87,3 +87,10 @@ File: `migrations/20261130173000_phase5c_targeted_notifications.sql` (needs the 
 ## players.picked_at (APPLIED live 2026-11-30 ~6:38 PM ET as 20261130233851; backup /workspace/mgc-private/backups/2026-11-30T183845-0500)
 File `migrations/20261130183000_players_picked_at.sql`: nullable `players.picked_at` + BEFORE trigger (team null→team sets it,
 team→null clears it, otherwise kept; errors swallowed so player writes are never blocked). Used only by "Picks so far".
+
+## Claim auto-link (NOT APPLIED — waiting for Gabe's OK)
+File: `migrations/20261202120000_claim_autolink.sql` (skipped by the default test runner; `tests/claim-autolink.db.test.cjs` applies it on purpose).
+Gabe said waiting for approval is no longer needed because each device is tagged (email sign-in). Today, `claim_legacy_profile`
+still creates a pending request an admin must approve. This file would link the signed-in person immediately when they claim
+an unlinked legacy name. Already-linked names stay protected. Security flag: anyone who signs in and types an unlinked name
+would get that profile (and its history) right away. Admin unlink/relink remains for mistakes. Do not apply until Gabe says so.

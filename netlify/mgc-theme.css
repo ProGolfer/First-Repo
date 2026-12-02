@@ -549,3 +549,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--m
 @keyframes mgcClockPulse{0%,100%{opacity:1}50%{opacity:.45}}
 #admin-draft-clock .mgc-picks{margin:0 0 14px}
 .mgc-clock-r{font-size:11.5px;font-weight:800;color:#93a69b;margin-top:3px}
+
+/* Last-10 picking stats on the available-player rows */
+.mgc-pick-stats{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.mgc-pick-stats span{font:800 11px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;color:#dfe8e2;background:rgba(6,19,13,.55);border:1px solid rgba(233,196,106,.22);border-radius:999px;padding:4px 7px;white-space:nowrap}
+.mgc-pick-stats.none{color:#93a69b;font-size:11.5px;font-weight:750}

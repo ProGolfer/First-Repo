@@ -15,7 +15,7 @@
     'view-admin': 'admin', 'view-admin-dashboard': 'admin'
   };
   const MAIN = [['home', '🏠', 'Home'], ['myteam', '⛳', 'My Team'], ['money', '🏆', 'Money Game'], ['season', '🏅', 'Season']];
-  const EXTRA = [['League', [['profile', '👤', 'My Profile'], ['playersearch', '🔎', 'Player Search'], ['records', '📖', 'League Records'],
+  const EXTRA = [['League', [['profile', '👤', 'My Profile'], ['playersearch', '🔎', 'Player Search'],
     ['hall', '🏛️', 'Hall of Fame'], ['trophies', '🏆', 'Trophy Room'], ['stats', '📊', 'Statistics']]],
     ['Club', [['notifications', '🔔', 'Notifications'], ['admin', '🔒', 'Admin']]]];
 

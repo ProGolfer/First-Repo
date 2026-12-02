@@ -3331,7 +3331,6 @@
         <button class="quick-nav-item" onclick="quickNavGo('profile')"><span class="quick-nav-icon">👤</span><span>My Profile</span><small>Personal league hub</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('playersearch')"><span class="quick-nav-icon">🔎</span><span>Player Search</span><small>Find any career profile</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('season')"><span class="quick-nav-icon">🏅</span><span>Season Center</span><small>Standings and trends</small></button>
-        <button class="quick-nav-item" onclick="quickNavGo('records')"><span class="quick-nav-icon">📖</span><span>League Records</span><small>All-time leaders</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('hall')"><span class="quick-nav-icon">🏛️</span><span>Hall of Fame</span><small>Career player profiles</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('stats')"><span class="quick-nav-icon">📊</span><span>Statistics</span><small>Player averages</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('history')"><span class="quick-nav-icon">📖</span><span>History</span><small>Past rounds</small></button>
@@ -3377,8 +3376,8 @@
               <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('approved')" style="cursor:pointer;color:inherit;">
                 <strong id="event-stat-players">0</strong><small>Approved ▾</small>
               </button>
-              <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('pending')" style="cursor:pointer;color:inherit;">
-                <strong id="event-stat-pending">0</strong><small>Pending ▾</small>
+              <button class="event-mini-stat" type="button" id="event-stat-pending-wrap" onclick="toggleRegistrationNames('pending')" style="cursor:pointer;color:inherit;display:none;">
+                <strong id="event-stat-pending">0</strong><small>Walk-ups ▾</small>
               </button>
               <div class="event-mini-stat"><strong id="event-stat-teams">0</strong><small>Teams</small></div>
               <div class="event-mini-stat"><strong id="event-stat-clock">--</strong><small>Status</small></div>
@@ -3435,8 +3434,8 @@
           </div>
         </div>
 
-        <div id="pending-approval-bar" class="dashboard-panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-          <span style="color:#ffb020;font-weight:900;">⏳ Players Waiting for Approval</span>
+        <div id="pending-approval-bar" class="dashboard-panel" style="display:none;justify-content:space-between;align-items:center;gap:10px;">
+          <span style="color:#ffb020;font-weight:900;">⏳ Unsigned walk-up registrations</span>
           <span id="pending-count" style="background:#a87900;color:white;padding:4px 12px;border-radius:999px;font-weight:900;min-width:36px;text-align:center;">0</span>
         </div>
 
@@ -3673,7 +3672,7 @@
       <div class="header"><h1>✅ Registration Complete!</h1></div>
       <div style="background:#e8f5e9;padding:15px;border-radius:10px;margin:15px 0;">
         <h3 style="color:#2e7d32;">You're In!</h3>
-        <p>Your registration is pending approval.</p>
+        <p id="reg-confirm-message">You're on today's list.</p>
       </div>
       <button class="btn btn-primary" onclick="showView('view-home')">Back to Home</button>
     </div>
@@ -3816,7 +3815,7 @@
           <button class="admin-side-btn" onclick="switchAdminTab('tools', event)"><span>🔔</span><span>Notifications & Backup</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('settings', event)"><span>⚙️</span><span>System</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('statistics', event)"><span>📈</span><span>Statistics</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('league-records', event)"><span>📖</span><span>League Records</span></button>
+          <button class="admin-side-btn" onclick="switchAdminTab('league-records', event)"><span>📖</span><span>History Editor</span></button>
           <button id="admin-profiles-tab" class="admin-side-btn" onclick="switchAdminTab('profiles', event)"><span>🪪</span><span>Golfer Profiles</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('awards', event)"><span>🏅</span><span>Awards</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('log', event)"><span>📊</span><span>Activity</span></button>
@@ -4379,7 +4378,7 @@
           <div id="admin-league-records" class="admin-panel">
             <div class="admin-panel-header">
               <div>
-                <h2>League Records</h2>
+                <h2>History Editor</h2>
                 <p>Review, edit, or remove finalized league history without deleting permanent players.</p>
               </div>
             </div>
@@ -4613,7 +4612,7 @@
           showSeasonCenter();
           break;
         case 'records':
-          showLeagueRecords();
+          showHallOfFame();
           break;
         case 'hall':
           showHallOfFame();
@@ -5824,6 +5823,47 @@ function historyPointScore(row) {
 }
 
 function num(value) { const n=Number(value); return Number.isFinite(n) ? n : 0; }
+
+// Last-10 picking stats (display only). Uses existing game_history rows; never changes the draft or scores.
+// Once a golfer has 10 completed rounds, averages stay on the most recent 10 (they do not become a career average).
+// With fewer than 10, the same averages are over the rounds they have. A "money win" is a round with a payout > 0.
+function last10PickStats(player) {
+  const id = String(player?.league_player_id || '');
+  const name = cleanName(player?.name || '');
+  const rows = (appState.leagueHistory || []).filter(row => {
+    const rowId = String(row.league_player_id || row.player_id || '');
+    return (id && rowId === id) || (!id && name && cleanName(playerNameFromRow(row)) === name);
+  }).slice().sort((a, b) => {
+    const da = seasonRowDate(a)?.getTime() || 0;
+    const db_ = seasonRowDate(b)?.getTime() || 0;
+    return db_ - da || Number(b.id || 0) - Number(a.id || 0);
+  }).slice(0, 10);
+  let pointSum = 0, pointN = 0, strokeSum = 0, strokeN = 0, cash = 0;
+  rows.forEach(row => {
+    const pts = historyPointScore(row);
+    if (Number.isFinite(pts)) { pointSum += pts; pointN++; }
+    const st = historyStrokeScore(row);
+    if (st > 0) { strokeSum += st; strokeN++; }
+    if (num(row.money_won || row.winnings || row.payout) > 0) cash++;
+  });
+  return {
+    rounds: rows.length,
+    pointAvg: pointN ? pointSum / pointN : null,
+    strokeAvg: strokeN ? strokeSum / strokeN : null,
+    moneyWins: cash
+  };
+}
+
+function pickStatsHtml(player) {
+  const s = last10PickStats(player);
+  if (!s.rounds) return '<div class="mgc-pick-stats none">No rounds yet</div>';
+  const windowLabel = s.rounds >= 10 ? 'last 10' : (s.rounds === 1 ? '1 round' : s.rounds + ' rounds');
+  const pts = s.pointAvg == null ? '—' : s.pointAvg.toFixed(1);
+  const avg = s.strokeAvg == null ? '—' : s.strokeAvg.toFixed(1);
+  return `<div class="mgc-pick-stats" title="Stroke average, point average, and money wins over ${windowLabel}">
+    <span>${avg} avg</span><span>${pts} pts</span><span>${s.moneyWins} cash / ${s.rounds}</span>
+  </div>`;
+}
 function money(value) { return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(num(value)); }
 
 async function loadLeagueModuleData() {
@@ -6011,16 +6051,16 @@ function renderSeasonCenter() {
     <div class="season-hero">
       <div class="league-kicker">Cliffside ${currentLeagueSeason()} Season</div>
       <div class="league-title">🏅 Season Center</div>
-      <div class="league-subtitle">Your league headquarters for standings, the Player of the Year race, money, trends, and every completed Saturday.</div>
+      <div class="league-subtitle">Your league headquarters for standings, money, trends, and every completed Saturday.</div>
       <div class="season-highlight-grid">
         <div class="season-highlight"><strong>${players.length}</strong><small>Players</small></div>
         <div class="season-highlight"><strong>${events.length}</strong><small>Rounds</small></div>
-        <div class="season-highlight"><strong>${leader?escapeHtml(leader.name):'—'}</strong><small>Season Leader</small></div>
+        <div class="season-highlight"><strong>${pointsLeader?escapeHtml(pointsLeader.name):'—'}</strong><small>Points Leader</small></div>
         <div class="season-highlight"><strong>${moneyLeader?money(moneyLeader.money):'$0'}</strong><small>Money Lead</small></div>
       </div>
     </div>
     <div class="season-grid">
-      <div class="season-panel"><div class="league-section-head"><h3>🏆 Player of the Year</h3><span class="green">Live Race</span></div>${seasonListHtml(standings.slice(0,10),p=>Math.round(p.playerOfYearPoints),()=> 'race points')}</div>
+      <div class="season-panel"><div class="league-section-head"><h3>📊 Points List</h3><span class="green">Season</span></div>${seasonListHtml(players.slice().sort((a,b)=>b.totalPoints-a.totalPoints).slice(0,10),p=>Math.round(p.totalPoints),()=> 'pts')}</div>
       <div class="season-panel"><div class="league-section-head"><h3>💰 Money List</h3><span class="green">Season</span></div>${seasonListHtml(moneyList.slice(0,10),p=>money(p.money),()=> 'won')}</div>
       <div class="season-panel"><div class="league-section-head"><h3>📊 Points Leaders</h3><span class="green">Average</span></div>${seasonListHtml(avgList.slice(0,10),p=>p.avgPoints.toFixed(1),p=>`${Math.round(p.totalPoints)} total`)}</div>
       <div class="season-panel"><div class="league-section-head"><h3>🔥 Trending</h3><span class="green">Last 5</span></div>${seasonListHtml(hotList.slice(0,10),p=>p.last5Avg.toFixed(1),()=> 'last 5 avg')}</div>
@@ -6417,9 +6457,9 @@ function renderUniversalPlayerProfile(){
   const roundCards=[0,1,2,3,4].map(i=>`<div class="upp-round"><strong>${scored[i]??'—'}</strong><small>${i===0?'Latest':`Round ${i+1}`}</small></div>`).join('');
   mount.innerHTML=`<div class="upp-shell">
     <div class="upp-hero"><div class="upp-identity"><div class="upp-avatar-wrap"><div class="upp-avatar" id="upp-avatar">${universalAvatarHtml(player,profile)}</div>${canEdit?'<button class="upp-camera" title="Upload profile photo" onclick="document.getElementById(\'upp-photo-input\').click()">📷</button>':''}</div><div><div class="upp-name">${escapeHtml(player.name)}</div><div class="upp-nickname">${escapeHtml(profile.nickname||'Cliffside League Player')}</div><div class="upp-badges">${badges.map(b=>`<span class="upp-badge">${b}</span>`).join('')}</div><div class="upp-meta">Member since ${memberYear} • Player ID ${escapeHtml(String(player.id).slice(0,8))}</div></div></div></div>
-    <div class="upp-statbar"><div class="upp-stat"><strong>${m.games}</strong><small>Rounds</small></div><div class="upp-stat"><strong>${m.average.toFixed(1)}</strong><small>Career Avg</small></div><div class="upp-stat"><strong>${money(m.moneyWon)}</strong><small>Career Money</small></div><div class="upp-stat"><strong>${m.wins}</strong><small>Wins</small></div><div class="upp-stat"><strong>${streak}</strong><small>Win Streak</small></div><div class="upp-stat"><strong>${rank}</strong><small>POY Rank</small></div></div>
+    <div class="upp-statbar"><div class="upp-stat"><strong>${m.games}</strong><small>Rounds</small></div><div class="upp-stat"><strong>${m.average.toFixed(1)}</strong><small>Career Avg</small></div><div class="upp-stat"><strong>${money(m.moneyWon)}</strong><small>Career Money</small></div><div class="upp-stat"><strong>${m.wins}</strong><small>Wins</small></div><div class="upp-stat"><strong>${streak}</strong><small>Win Streak</small></div><div class="upp-stat"><strong>${rank}</strong><small>Career Rank</small></div></div>
     <div class="upp-body"><div class="upp-grid"><div class="upp-panel"><div class="upp-panel-head"><h3>📈 Performance Snapshot</h3><span>Last 5 rounds</span></div><div class="upp-rounds">${roundCards}</div><div class="upp-snapshot"><div class="upp-mini"><small>Trend</small><strong>${universalTrend(scored)}</strong></div><div class="upp-mini"><small>Current Average</small><strong>${m.average.toFixed(1)}</strong></div><div class="upp-mini"><small>Recent Best</small><strong>${seasonBest??'—'}</strong></div></div><div id="upp-upload-status" class="upp-upload-status"></div></div>
-    <div class="upp-panel"><div class="upp-panel-head"><h3>👤 Player Details</h3><span>${canEdit?'Editable profile':'League profile'}</span></div>${canEdit?universalProfileEditorHtml(profile):universalProfileDetailsHtml(profile)}<div class="upp-actions" style="margin-top:14px;"><button class="upp-action" onclick="showHallPlayer('${escapeHtml(player.id)}')">🏛 View Full Career</button><button class="upp-action" onclick="showTrophyRoom('${escapeHtml(player.name)}')">🏆 View Awards</button><button class="upp-action" onclick="quickNavGo('records')">📖 League Records</button><button class="upp-action" onclick="quickNavGo('history')">📅 Round History</button><button class="upp-action" onclick="quickNavGo('season')">🏅 Season Center</button></div><div class="upp-photo-note">Stats update automatically. Photos and profile details stay connected to this permanent league player.</div></div></div></div>
+    <div class="upp-panel"><div class="upp-panel-head"><h3>👤 Player Details</h3><span>${canEdit?'Editable profile':'League profile'}</span></div>${canEdit?universalProfileEditorHtml(profile):universalProfileDetailsHtml(profile)}<div class="upp-actions" style="margin-top:14px;"><button class="upp-action" onclick="showHallPlayer('${escapeHtml(player.id)}')">🏛 View Full Career</button><button class="upp-action" onclick="showTrophyRoom('${escapeHtml(player.name)}')">🏆 View Awards</button><button class="upp-action" onclick="quickNavGo('hall')">🏛 Hall of Fame</button><button class="upp-action" onclick="quickNavGo('history')">📅 Round History</button><button class="upp-action" onclick="quickNavGo('season')">🏅 Season Center</button></div><div class="upp-photo-note">Stats update automatically. Photos and profile details stay connected to this permanent league player.</div></div></div></div>
   </div>`;
 }
 
@@ -6940,30 +6980,36 @@ function getMyPlayerName() {
         }
         if (!appState.teams.length) { alert('No teams available yet'); return; }
 
+        const signedIn = !!(window.MGCAccounts && window.MGCAccounts.isLinked && window.MGCAccounts.isLinked());
+        const status = signedIn ? 'approved' : 'pending';
         await db(window.supabaseClient.from('players').insert([{
           name: name,
           league_player_id: leaguePlayerId,
-          
           course: course || 'Cliffside Golf Club',
-          status: 'pending',
+          status,
           team: null,
           registered_at: new Date().toISOString(),
           is_captain: false,
           device_token: null
         }]), 'Register player');
 
-        await recordActivity('registration', 'Player Registered', `${name} registered and is waiting for approval.`, { icon:'📝', actor:name });
+        await recordActivity('registration', 'Player Registered',
+          signedIn ? `${name} registered for today.` : `${name} registered (unsigned walk-up).`,
+          { icon:'📝', actor:name });
 
-        await createNotification(
-          'registration',
-          '👤 New Registration',
-          `${name} is waiting for approval.`,
-          { target: 'admin' }
-        );
+        if (!signedIn) {
+          await createNotification(
+            'registration',
+            '👤 New Registration',
+            `${name} registered as an unsigned walk-up.`,
+            { target: 'admin' }
+          );
+        }
 
         saveThisDevicePlayerName(name);
         document.getElementById('reg-name').value = '';
-        
+        const confirmMsg = document.getElementById('reg-confirm-message');
+        if (confirmMsg) confirmMsg.textContent = signedIn ? "You're in for today's game." : "You're on today's list.";
         showView('view-confirm');
         await loadAllData();
       } catch (err) {
@@ -7432,6 +7478,7 @@ async function showCaptainTeamsPage() {
 
   try {
     await loadAllData();
+    try { await loadLeagueModuleData(); } catch (_) {}
     await ensureCaptainIsOnOwnTeam();
   } catch (err) {
     console.warn('Captain page refresh/repair failed', err);
@@ -8092,7 +8139,7 @@ function renderCaptainTeamsPage() {
             <div class="player-item" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:linear-gradient(180deg,rgba(15,30,44,.92),rgba(6,18,30,.96));padding:12px 14px;border-radius:14px;border:1px solid rgba(148,163,184,.16);margin-bottom:9px;${addDisabled ? 'opacity:.72;' : ''}">
               <div style="min-width:0;">
                 <div style="font-weight:950;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">👤 ${escapeHtml(p.name)}</div>
-                <div class="muted" style="font-size:11px;font-weight:850;margin-top:2px;">AVAILABLE</div>
+                ${pickStatsHtml(p)}
               </div>
               <button class="btn btn-primary btn-small" style="margin:0;white-space:nowrap;padding:11px 18px;border-radius:12px;" onclick="captainSubmitPlayerToTeam('${p.id}')" ${addDisabled ? 'disabled' : ''}>
                 ${addDisabled ? 'Wait' : 'Add'}
@@ -8333,9 +8380,9 @@ function getEventEngineSnapshot() {
     stage = 'REGISTRATION_OPEN';
     pill = '🟢 Registration Open';
     title = 'Money Game <span>Registration</span>';
-    subtitle = `${approved.length} approved players and ${pending.length} waiting for approval. Registration closes at ${formatTime12(reg.cutoffTime)}.`;
+    subtitle = `${approved.length} player${approved.length===1?'':'s'} registered. Registration closes at ${formatTime12(reg.cutoffTime)}.`;
     clock = formatCountdown(reg.cutoffDate - reg.now);
-    nextAction = pending.length ? 'Admin should review pending players.' : 'Waiting for more players to register.';
+    nextAction = 'Waiting for more players to register.';
   } else if (reg.now < reg.openDate) {
     stage = 'BEFORE_REGISTRATION';
     pill = '☀️ Before Registration';
@@ -8394,7 +8441,7 @@ function getSmartDashboardAction(info) {
   }
 
   if (String(myPlayer.status || '').toLowerCase() === 'pending') {
-    return { label: '⏳ WAITING FOR APPROVAL', note: `Registered as ${myPlayer.name}.`, className: 'waiting', action: null };
+    return { label: "YOU'RE ON THE LIST", note: `Registered as ${myPlayer.name}.`, className: 'waiting', action: null };
   }
 
   if (info.stage === 'FINAL_RESULTS') {
@@ -8547,6 +8594,10 @@ function renderHome() {
   if (playerCount) playerCount.textContent = approved.length;
   const pendingCount = document.getElementById('pending-count');
   if (pendingCount) pendingCount.textContent = pending.length;
+  const pendingBar = document.getElementById('pending-approval-bar');
+  if (pendingBar) pendingBar.style.display = (typeof isAdminDevice === 'function' && isAdminDevice() && pending.length) ? 'flex' : 'none';
+  const pendingWrap = document.getElementById('event-stat-pending-wrap');
+  if (pendingWrap) pendingWrap.style.display = (typeof isAdminDevice === 'function' && isAdminDevice() && pending.length) ? '' : 'none';
 
 const teamCount = getActiveTeamCount();
   renderEventStatusDashboard(approved, pending, teamCount);
