@@ -1,0 +1,18 @@
+# Always fetch a fresh app shell so an old cached page cannot keep writing tables directly.
+/
+  Cache-Control: no-store, no-cache, must-revalidate
+
+/index.html
+  Cache-Control: no-store, no-cache, must-revalidate
+
+/legacy-removed.html
+  Cache-Control: no-store, no-cache, must-revalidate
+
+/mgc-l1.js
+  Cache-Control: no-cache, must-revalidate
+
+/mgc-*.js
+  Cache-Control: no-cache, must-revalidate
+
+/mgc-sw.js
+  Cache-Control: no-store

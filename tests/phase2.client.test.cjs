@@ -294,7 +294,9 @@ test('index.html wiring: every element the module fills exists, the script loads
   const tag = html.indexOf('<script src="mgc-accounts.js"></script>');
   assert.ok(tag > html.lastIndexOf('const SUPABASE_URL'), 'module is loaded after the main app script');
   assert.ok(tag < html.indexOf('</body>'));
-  assert.match(html, /MGCAccounts\.isLinked\(\)\) \? MGCAccounts\.accountName\(\)/);
+  assert.match(html, /MGCAccounts && MGCAccounts\.isLinked\(\)/);
+  assert.match(html, /MGCRegistration\.register\(\)/);
+  assert.match(html, /requestWalkup/);
   assert.match(html, /showView\('view-home'\)/);
   // the module file ships alongside index.html
   assert.ok(fs.existsSync(path.join(__dirname, '../netlify/mgc-accounts.js')));

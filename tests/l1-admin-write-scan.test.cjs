@@ -38,15 +38,31 @@ describe('L1 live-app write scan', () => {
     assert.deepEqual(hits, [], hits.map(h => `${h.file}:${h.line} ${h.kind} ${h.table}`).join('\n'));
   });
 
-  it('recordActivity is the only intentional activity_log insert, and leftover HTML copies are not the live path', () => {
+  it('recordActivity is the only intentional activity_log insert, and leftover HTML copies are quarantined out of the publish dir', () => {
     const index = fs.readFileSync(path.join(LIVE_DIR, 'index.html'), 'utf8');
     assert.match(index, /from\(ACTIVITY_TABLE\)\.insert/);
-    const leftover = fs.readdirSync(LIVE_DIR).filter(f => f.endsWith('.html') && f !== 'index.html');
-    const withWrites = leftover.filter(f => {
-      const t = fs.readFileSync(path.join(LIVE_DIR, f), 'utf8');
-      return /\.from\([^)]*\)[\s\S]{0,200}\.(insert|update|upsert|delete)\s*\(/.test(t);
-    });
-    assert.ok(withWrites.length > 0, 'expected leftover HTML copies still to exist as documented exceptions');
-    assert.ok(withWrites.includes('index-live.html') || withWrites.includes('index-test.html'));
+    const liveHtml = fs.readdirSync(LIVE_DIR).filter(f => f.endsWith('.html'));
+    const unexpected = liveHtml.filter(f => !['index.html', 'legacy-removed.html'].includes(f));
+    assert.deepEqual(unexpected, [], 'publish dir still has leftover HTML: ' + unexpected.join(', '));
+    const retired = fs.readFileSync(path.join(LIVE_DIR, 'legacy-removed.html'), 'utf8');
+    assert.doesNotMatch(retired, /\.from\([^)]*\)[\s\S]{0,200}\.(insert|update|upsert|delete)\s*\(/);
+    const qdir = path.join(__dirname, '../quarantine/legacy-html');
+    assert.ok(fs.existsSync(path.join(qdir, 'index-live.html')));
+    assert.ok(fs.existsSync(path.join(qdir, 'index-test.html')));
+    assert.ok(fs.existsSync(path.join(qdir, 'README.md')));
+  });
+
+  it('service worker does not cache pages and the Netlify publish config retires old URLs', () => {
+    const sw = fs.readFileSync(path.join(LIVE_DIR, 'mgc-sw.js'), 'utf8');
+    assert.match(sw, /does NOT cache pages/);
+    assert.doesNotMatch(sw, /addEventListener\(\s*['"]fetch['"]/);
+    assert.match(sw, /caches\.delete/);
+    const toml = fs.readFileSync(path.join(__dirname, '../netlify.toml'), 'utf8');
+    assert.match(toml, /publish = "netlify"/);
+    assert.match(toml, /index-live\.html/);
+    assert.match(toml, /to = "\/index\.html"/);
+    assert.match(toml, /force = true/);
+    const headers = fs.readFileSync(path.join(LIVE_DIR, '_headers'), 'utf8');
+    assert.match(headers, /Cache-Control: no-store/);
   });
 });

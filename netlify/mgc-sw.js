@@ -1,7 +1,12 @@
 /* Money Game Central — service worker for phone alerts (web push) only.
    It does NOT cache pages or intercept requests (no fetch handler), so the app always loads fresh. */
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  // Wipe caches left by any older worker so a stale app page cannot stay installed.
+  const names = await caches.keys();
+  await Promise.all(names.map(name => caches.delete(name)));
+  await self.clients.claim();
+})()));
 
 self.addEventListener('push', event => {
   let d = {};

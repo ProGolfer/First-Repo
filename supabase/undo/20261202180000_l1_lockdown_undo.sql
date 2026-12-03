@@ -72,3 +72,16 @@ grant all on all tables in schema public to anon, authenticated;
 -- drop function if exists public.admin_ensure_base_data();
 -- drop function if exists public.admin_update_history_row(bigint, jsonb);
 -- drop function if exists public.admin_restore_daily_backup(jsonb);
+
+-- Follow-up L1 scheduler + history audit (20261202200000). Optional after a grant rollback.
+-- NEVER drop game_history_one_linked_round or game_history_one_unlinked_round.
+-- NEVER delete or update public.game_history or public.league_players here.
+-- If pg_cron jobs were created, unschedule them first:
+--   select cron.unschedule(jobid) from cron.job
+--    where jobname in ('mgc-midnight-et-0405utc','mgc-midnight-et-0505utc');
+-- drop function if exists public.mgc_scheduled_midnight_reset_at(timestamptz);
+-- drop function if exists public.admin_list_history_audit(integer);
+-- drop function if exists public._l1_actor_name(uuid);
+-- The audit table can be left in place; do not drop it as part of a hurry-up rollback
+-- if you need the trail of any official-history edits made during the window.
+-- drop table if exists public.game_history_audit;

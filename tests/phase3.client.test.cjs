@@ -127,7 +127,11 @@ test('P3 UI: hides itself when the Phase 3 database functions are not installed 
 test('P3 hook: registerPlayer() hands signed-in golfers to the server; others still use the old form', async () => {
   const calls = [];
   const app = loadApp(['registerPlayer'], {
-    window: { MGCRegistration: { canHandle: () => true, register: async () => calls.push('server') } },
+    window: {
+      MGCAccounts: { isLinked: () => true },
+      MGCRegistration: { canHandle: () => true, register: async () => calls.push('server') }
+    },
+    MGCAccounts: { isLinked: () => true },
     MGCRegistration: { canHandle: () => true, register: async () => calls.push('server') },
     showView: v => calls.push('view:' + v), alert: m => calls.push('alert:' + m), document: { getElementById: () => ({ value: '' }) }
   });

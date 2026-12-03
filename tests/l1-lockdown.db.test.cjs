@@ -265,7 +265,8 @@ describe('L1 lockdown (isolated PGlite)', () => {
       assert.equal(first.updated, 0);
       const second = await pg.rpc(db, admin, 'admin_finalize_round', [FINAL_DATE, JSON.stringify(rows), 'Fake Admin']);
       assert.equal(second.added, 0);
-      assert.equal(second.updated, 16);
+      assert.equal(second.updated, 0);
+      assert.equal(second.unchanged, 16);
       const sep = (await db.query(`select count(*)::int as n from public.game_history where game_date = '2026-09-01'`)).rows[0].n;
       assert.equal(sep, before.game_history_rows);
       // official rows unchanged

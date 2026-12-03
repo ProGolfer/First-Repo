@@ -1,0 +1,12 @@
+/index-live.html                /legacy-removed.html  301!
+/index-test.html                /legacy-removed.html  301!
+/index-to-try.html              /legacy-removed.html  301!
+/index-with-supabase.html       /legacy-removed.html  301!
+/index_fixed.html               /legacy-removed.html  301!
+/index_old_working.html         /legacy-removed.html  301!
+/index-supabase-v2.html         /legacy-removed.html  301!
+/money-game-central-developer-studio-v1.2.8.html  /legacy-removed.html  301!
+/working-vanilla.html           /legacy-removed.html  301!
+/Phase2                         /legacy-removed.html  301!
+/Phase2/*                       /legacy-removed.html  301!
+/*                              /index.html           200

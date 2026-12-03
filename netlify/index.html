@@ -6918,10 +6918,16 @@ function getMyPlayerName() {
 
 
     async function registerPlayer(){
-      // Signed-in golfers register through the server (it enforces the open/lock time). Others use the form below.
-      if (window.MGCRegistration && MGCRegistration.canHandle()) { await MGCRegistration.register(); showView('view-home'); return; }
+      // Signed-in, linked golfers always self-register through register_for_today (approved, no admin wait).
+      // Unsigned walk-ups use request_walkup (today-only pending until an admin approves a permanent profile).
+      if (window.MGCAccounts && MGCAccounts.isLinked()) {
+        if (!window.MGCRegistration) throw new Error('Registration helper is not loaded.');
+        await MGCRegistration.register();
+        showView('view-home');
+        return;
+      }
       try {
-        const name = (window.MGCAccounts && MGCAccounts.isLinked()) ? MGCAccounts.accountName() : document.getElementById('reg-name').value.trim();
+        const name = document.getElementById('reg-name').value.trim();
 
         const course = document.getElementById('reg-course').value;
         if(!name){ alert('Enter name'); return; }
@@ -6973,7 +6979,7 @@ function getMyPlayerName() {
         saveThisDevicePlayerName(name);
         document.getElementById('reg-name').value = '';
         const confirmMsg = document.getElementById('reg-confirm-message');
-        if (confirmMsg) confirmMsg.textContent = signedIn ? "You're in for today's game." : "You're on today's list.";
+        if (confirmMsg) confirmMsg.textContent = "You're on today's list as a walk-up. An admin must approve a permanent profile.";
         showView('view-confirm');
         await loadAllData();
       } catch (err) {
@@ -10348,54 +10354,49 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
     }
 
     async function finalizeRoundToLeague(options = {}) {
-      const automatic = !!options.automatic;
       const dateKey = options.gameDate || roundDateKey();
 
       const rows = currentRoundOfficialRows();
       if (!rows?.length) {
-        if (!automatic) alert('Finalize is available after every active team submits its official final score.');
+        alert('Finalize is available after every active team submits its official final score.');
         return false;
       }
 
-      if (!automatic) {
-        const ok = confirm(
-          `Finalize ${dateKey} and post the exact Final Results to league history?\n\n` +
-          `${rows.length} players will receive an official league round record.\n\n` +
-          `This does not recalculate the scores or payouts.`
-        );
-        if (!ok) return false;
-      }
+      const ok = confirm(
+        `Finalize ${dateKey} and post the exact Final Results to league history?\n\n` +
+        `${rows.length} players will receive an official league round record.\n\n` +
+        `This does not recalculate the scores or payouts. A second finalize will not overwrite existing rows.`
+      );
+      if (!ok) return false;
 
       try {
         await loadLeagueModuleData();
         if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
-        const finalizedBy = automatic ? 'Auto Finalize' : 'Admin';
+        const finalizedBy = 'Admin';
         const payloads = rows.map(item => buildCanonicalHistoryPayload(item, dateKey, finalizedBy));
         const posted = await MGC_L1.finalizeRound(dateKey, payloads, finalizedBy);
         const added = posted?.added || 0;
         const updated = posted?.updated || 0;
-        const unchanged = 0;
+        const unchanged = posted?.unchanged || 0;
         const table = 'game_history';
 
         markRoundLocallyFinalized(dateKey);
 
         await recordActivity(
           'results',
-          automatic ? 'Round Auto-Finalized' : 'Round Finalized',
+          'Round Finalized',
           `${dateKey}: ${added} new, ${updated} updated${unchanged ? `, ${unchanged} unchanged` : ''} in ${table}.`,
-          { icon:'🏁', actor:automatic ? 'System' : 'Admin' }
+          { icon:'🏁', actor:'Admin' }
         );
 
         await loadLeagueModuleData();
         updateRoundFinalizeAdmin();
 
-        if (!automatic) {
-          alert(`Round is official.\n\nLeague table: ${table}\nNew player rows: ${added}\nUpdated player rows: ${updated}${unchanged ? `\nUnchanged rows: ${unchanged}` : ''}\n\nProfiles and league stats will now read the official round correctly.`);
-        }
+        alert(`Round is official.\n\nLeague table: ${table}\nNew player rows: ${added}\nUpdated player rows: ${updated}${unchanged ? `\nUnchanged rows: ${unchanged}` : ''}\n\nProfiles and league stats will now read the official round correctly.`);
         return true;
       } catch (err) {
         console.error('finalizeRoundToLeague error', err);
-        if (!automatic) alert(`Could not finalize the round: ${formatError(err)}`);
+        alert(`Could not finalize the round: ${formatError(err)}`);
         return false;
       }
     }
@@ -10617,6 +10618,18 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
       `).join('');
     }
 
+    function confirmHistoryMutation(action, date, detail) {
+      const word = String(action || '').trim().toUpperCase();
+      const when = String(date || '').slice(0, 10) || 'this date';
+      if (!confirm(`${detail}\n\nDate: ${when}\n\nYou will be asked to type ${word} to confirm.`)) return false;
+      const typed = prompt(`Type ${word} to confirm this official history ${word === 'EDIT' ? 'edit' : 'deletion'} for ${when}.`);
+      if (String(typed || '').trim().toUpperCase() !== word) {
+        alert('Confirmation did not match. No history change was made.');
+        return false;
+      }
+      return true;
+    }
+
     async function saveLeagueRecordEdit(rowId) {
       try {
         const roundScoreRaw = document.getElementById(`lr-round-${rowId}`)?.value ?? '';
@@ -10640,7 +10653,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
         };
         const existing = (appState.leagueHistory || []).find(r => String(r.id) === String(rowId));
         const existingDate = String(existing?.game_date || existing?.date || '').slice(0, 10);
-        if (existingDate === '2026-09-01' && !confirm('This is an official 2026-09-01 league history record.\n\nOnly continue if you intend to edit official history (for example, to fix a typo).')) return;
+        if (!confirmHistoryMutation('EDIT', existingDate, `${playerNameFromRow(existing || {})}'s official league record will be changed. This is written to the admin audit log.`)) return;
         if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
         const result = { data: await MGC_L1.updateHistoryRow(rowId, payload) };
         await recordActivity('results','League Record Edited',`${playerNameFromRow(result.data || {})} official league record was edited by Admin.`,{ icon:'✏️', actor:'Admin' });
@@ -10653,8 +10666,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
     }
 
     async function deleteLeagueRecord(rowId, playerName, date) {
-      if (!confirm(`Delete ${playerName}'s official league record for ${date}?\n\nThis does NOT delete the permanent player profile.`)) return;
-      if (String(date || '').slice(0, 10) === '2026-09-01' && !confirm('This is an official 2026-09-01 league history record.\n\nOnly continue if you intend to delete official history.')) return;
+      if (!confirmHistoryMutation('DELETE', date, `Delete ${playerName}'s official league record for ${date}? This does NOT delete the permanent player profile. This is written to the admin audit log.`)) return;
       try {
         if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
         await MGC_L1.deleteHistoryRow(rowId);
@@ -10669,8 +10681,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
     async function deleteSelectedLeagueRound() {
       const date = document.getElementById('league-record-date-filter')?.value || '';
       if (!date) { alert('Select a round date first.'); return; }
-      if (!confirm(`Delete ALL official league records for ${date}?\n\nThis removes the test/finalized round from league history but keeps every permanent player.`)) return;
-      if (String(date || '').slice(0, 10) === '2026-09-01' && !confirm('This date is official 2026-09-01 league history.\n\nOnly continue if you intend to delete that official round.')) return;
+      if (!confirmHistoryMutation('DELETE', date, `Delete ALL official league records for ${date}? Permanent player profiles are kept. This is written to the admin audit log.`)) return;
       try {
         if (!window.MGC_L1) throw new Error('L1 write helper is not loaded.');
         await MGC_L1.deleteHistoryDate(date);

@@ -1,7 +1,66 @@
 [build]
 publish = "netlify"
 
+# Retired filenames that used to ship insecure direct writes.
+# force=true so a stray file can never be served if it is copied back.
 [[redirects]]
-from = "/*"
-to = "/netlify/index.html"
-status = 200
+  from = "/index-live.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/index-test.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/index-to-try.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/index-with-supabase.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/index_fixed.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/index_old_working.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/index-supabase-v2.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/money-game-central-developer-studio-v1.2.8.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/working-vanilla.html"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/Phase2"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+[[redirects]]
+  from = "/Phase2/*"
+  to = "/legacy-removed.html"
+  status = 301
+  force = true
+
+# SPA fallback. Destination is /index.html because publish already is the netlify/ folder.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
