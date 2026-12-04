@@ -3279,6 +3279,17 @@
     @media(max-width:760px){.mgc-profile-body{padding:12px}.mgc-profile-toolbar{align-items:flex-start}.mgc-profile-hero{grid-template-columns:1fr;text-align:center;padding:22px}.mgc-profile-avatar{margin:auto;width:138px;height:138px}.mgc-profile-name{font-size:34px}.mgc-profile-badges,.mgc-profile-meta{justify-content:center}.mgc-profile-card,.mgc-profile-card.span-5,.mgc-profile-card.span-7,.mgc-profile-snapshot,.mgc-profile-rounds{grid-column:1/-1}.mgc-snapshot-grid{grid-template-columns:repeat(2,1fr)}.mgc-snapshot-stat:nth-child(3n){border-right:1px solid rgba(255,255,255,.09)}.mgc-snapshot-stat:nth-child(2n){border-right:0}.mgc-snapshot-stat:nth-child(n+5){border-bottom:0}.mgc-round-chips{grid-template-columns:repeat(5,minmax(70px,1fr));overflow-x:auto}.mgc-profile-timeline-row{grid-template-columns:80px 72px 1fr;font-size:11px}.mgc-profile-timeline-row .money-col{display:none}}
 
   </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap">
+  <link rel="stylesheet" href="mgc-theme.css">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#06130d">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Money Game">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
 </head>
 <body>
   <div class="container">
@@ -3294,8 +3305,9 @@
       <div id="notification-list"></div>
       <div class="btn-row" style="margin-top:12px;">
         <button class="btn btn-small btn-primary" onclick="markAllNotificationsRead()">Mark All Read</button>
-        <button class="btn btn-small btn-warning" onclick="clearReadNotifications()">Clear Read</button>
+        <button class="btn btn-small btn-warning" onclick="clearAllNotifications()">Clear All</button>
       </div>
+      <div id="mgc-push-row"></div>
     </div>
 
 
@@ -3315,10 +3327,10 @@
       </div>
       <div style="color:#54e86f;font-weight:950;text-transform:uppercase;font-size:11px;letter-spacing:.11em;margin:16px 0 8px;">📈 League</div>
       <div class="quick-nav-grid">
+        <button id="quick-nav-account" class="quick-nav-item" onclick="toggleQuickNav(false); MGCAccounts.open();"><span class="quick-nav-icon">✉️</span><span>Sign In / Account</span><small>Email sign-in &amp; golfer profile</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('profile')"><span class="quick-nav-icon">👤</span><span>My Profile</span><small>Personal league hub</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('playersearch')"><span class="quick-nav-icon">🔎</span><span>Player Search</span><small>Find any career profile</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('season')"><span class="quick-nav-icon">🏅</span><span>Season Center</span><small>Standings and trends</small></button>
-        <button class="quick-nav-item" onclick="quickNavGo('records')"><span class="quick-nav-icon">📖</span><span>League Records</span><small>All-time leaders</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('hall')"><span class="quick-nav-icon">🏛️</span><span>Hall of Fame</span><small>Career player profiles</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('stats')"><span class="quick-nav-icon">📊</span><span>Statistics</span><small>Player averages</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('history')"><span class="quick-nav-icon">📖</span><span>History</span><small>Past rounds</small></button>
@@ -3343,77 +3355,92 @@
           <button class="icon-btn" onclick="toggleQuickNav(); return false;" aria-label="Open quick menu">☰</button>
         </div>
       </div>
+      <div id="account-banner"></div>
+      <!-- Layout groups (visual only): main column + side column on desktop; stacked in the usual order on phones -->
+      <div class="mgc-home-main">
+        <div id="mgc-register-today"></div>
+        <div class="saturday-hero-row">
+          <div id="event-status-dashboard" class="event-status-panel">
+            <div class="event-status-top">
+              <div>
+                <div class="event-stage-pill" id="event-stage-pill">☀️ Loading Today</div>
+                <div class="event-status-title" id="event-status-title">Money Game <span>Today</span></div>
+                <div class="event-status-subtitle" id="event-status-subtitle">Checking registration and today’s game status.</div>
+              </div>
+              <div style="width:min(260px,100%);">
+                <button id="event-smart-action" class="event-smart-action" type="button">Checking Today…</button>
+                <small id="event-action-note" class="event-action-note">Finding your next step.</small>
+              </div>
+            </div>
+            <div class="event-status-grid">
+              <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('approved')" style="cursor:pointer;color:inherit;">
+                <strong id="event-stat-players">0</strong><small>Approved ▾</small>
+              </button>
+              <button class="event-mini-stat" type="button" id="event-stat-pending-wrap" onclick="toggleRegistrationNames('pending')" style="cursor:pointer;color:inherit;display:none;">
+                <strong id="event-stat-pending">0</strong><small>Walk-ups ▾</small>
+              </button>
+              <div class="event-mini-stat"><strong id="event-stat-teams">0</strong><small>Teams</small></div>
+              <div class="event-mini-stat"><strong id="event-stat-clock">--</strong><small>Status</small></div>
+            </div>
+            <div id="registration-name-panel" style="display:none;margin-top:12px;background:rgba(2,8,14,.42);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px;">
+              <div class="players-header" style="margin-bottom:6px;">
+                <h3 id="registration-name-title" style="font-size:15px;">Approved Players</h3>
+                <button class="btn btn-secondary btn-small" type="button" onclick="toggleRegistrationNames('close')">Close</button>
+              </div>
+              <div id="registration-name-list"></div>
+            </div>
+          </div>
 
-      <div class="saturday-hero-row">
-        <div id="event-status-dashboard" class="event-status-panel">
-          <div class="event-status-top">
+          <div class="dashboard-panel weather-card">
+            <div class="section-title" style="margin-bottom:8px;">🌤 WEATHER</div>
+            <div class="weather-icon" id="weather-icon">🌤️</div>
+            <div class="weather-temp" id="weather-temp">--°</div>
+            <div class="weather-meta"><span id="weather-wind">--</span> mph</div>
+            <div class="weather-label" id="weather-condition">WIND</div>
+            <div style="margin-top:6px;color:#a8b4c5;font-weight:800;">Humidity <span id="weather-humidity">--%</span></div>
+          </div>
+        </div>
+
+        <div class="saturday-card announcements-panel">
+          <div class="players-header">
+            <h3>📢 Announcements</h3>
+            <span class="players-count" id="announcement-count">0</span>
+          </div>
+          <div id="home-announcements-list"><div class="empty-state">No announcements yet.</div></div>
+        </div>
+
+      </div>
+      <div class="mgc-home-side">
+        <div id="mgc-captain-today"></div>
+        <div id="mgc-alerts-card"></div>
+        <div id="my-team-live-dashboard" class="saturday-card my-team-live-panel">
+          <div class="players-header">
+            <h3>🏌️ My Team</h3>
+            <span class="players-count" id="my-team-live-badge">Private</span>
+          </div>
+          <div id="my-team-live-content" class="muted" style="font-weight:800;margin-top:8px;line-height:1.45;">
+            Register this device to see your team status. Other team scores stay hidden until they submit.
+          </div>
+        </div>
+
+        <div class="saturday-card saturday-money-card" onclick="showMoneyGameCentral();">
+          <div class="saturday-money-main">
             <div>
-              <div class="event-stage-pill" id="event-stage-pill">☀️ Loading Today</div>
-              <div class="event-status-title" id="event-status-title">Money Game <span>Today</span></div>
-              <div class="event-status-subtitle" id="event-status-subtitle">Checking registration and today’s game status.</div>
+              <div class="section-title" style="color:#ffcf5a;">🏆 MONEY GAME</div>
+              <strong>Today’s Money Game</strong>
+              <p>Your team and submitted-team results. Becomes Recap after final results.</p>
             </div>
-            <div style="width:min(260px,100%);">
-              <button id="event-smart-action" class="event-smart-action" type="button">Checking Today…</button>
-              <small id="event-action-note" class="event-action-note">Finding your next step.</small>
-            </div>
-          </div>
-          <div class="event-status-grid">
-            <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('approved')" style="cursor:pointer;color:inherit;">
-              <strong id="event-stat-players">0</strong><small>Approved ▾</small>
-            </button>
-            <button class="event-mini-stat" type="button" onclick="toggleRegistrationNames('pending')" style="cursor:pointer;color:inherit;">
-              <strong id="event-stat-pending">0</strong><small>Pending ▾</small>
-            </button>
-            <div class="event-mini-stat"><strong id="event-stat-teams">0</strong><small>Teams</small></div>
-            <div class="event-mini-stat"><strong id="event-stat-clock">--</strong><small>Status</small></div>
-          </div>
-          <div id="registration-name-panel" style="display:none;margin-top:12px;background:rgba(2,8,14,.42);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px;">
-            <div class="players-header" style="margin-bottom:6px;">
-              <h3 id="registration-name-title" style="font-size:15px;">Approved Players</h3>
-              <button class="btn btn-secondary btn-small" type="button" onclick="toggleRegistrationNames('close')">Close</button>
-            </div>
-            <div id="registration-name-list"></div>
+            <div class="saturday-money-arrow">→</div>
           </div>
         </div>
 
-        <div class="dashboard-panel weather-card">
-          <div class="section-title" style="margin-bottom:8px;">🌤 WEATHER</div>
-          <div class="weather-icon" id="weather-icon">🌤️</div>
-          <div class="weather-temp" id="weather-temp">--°</div>
-          <div class="weather-meta"><span id="weather-wind">--</span> mph</div>
-          <div class="weather-label" id="weather-condition">WIND</div>
-          <div style="margin-top:6px;color:#a8b4c5;font-weight:800;">Humidity <span id="weather-humidity">--%</span></div>
+        <div id="pending-approval-bar" class="dashboard-panel" style="display:none;justify-content:space-between;align-items:center;gap:10px;">
+          <span style="color:#ffb020;font-weight:900;">⏳ Unsigned walk-up registrations</span>
+          <span id="pending-count" style="background:#a87900;color:white;padding:4px 12px;border-radius:999px;font-weight:900;min-width:36px;text-align:center;">0</span>
         </div>
+
       </div>
 
-      <div id="my-team-live-dashboard" class="saturday-card my-team-live-panel">
-        <div class="players-header">
-          <h3>🏌️ My Team</h3>
-          <span class="players-count" id="my-team-live-badge">Private</span>
-        </div>
-        <div id="my-team-live-content" class="muted" style="font-weight:800;margin-top:8px;line-height:1.45;">
-          Register this device to see your team status. Other team scores stay hidden until they submit.
-        </div>
-      </div>
-
-      <div class="saturday-card announcements-panel">
-        <div class="players-header">
-          <h3>📢 Announcements</h3>
-          <span class="players-count" id="announcement-count">0</span>
-        </div>
-        <div id="home-announcements-list"><div class="empty-state">No announcements yet.</div></div>
-      </div>
-
-      <div class="saturday-card saturday-money-card" onclick="showMoneyGameCentral();">
-        <div class="saturday-money-main">
-          <div>
-            <div class="section-title" style="color:#ffcf5a;">🏆 MONEY GAME</div>
-            <strong>Today’s Money Game</strong>
-            <p>Your team and submitted-team results. Becomes Recap after final results.</p>
-          </div>
-          <div class="saturday-money-arrow">→</div>
-        </div>
-      </div>
 
       <div class="saturday-quick-row">
         <button class="saturday-quick-btn" onclick="showPlayersPage()"><span>👥</span>Players</button>
@@ -3461,11 +3488,6 @@
         <div><strong id="money-team-count">4</strong><small>Teams</small></div>
       </div>
 
-      <div id="pending-approval-bar" class="dashboard-panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-        <span style="color:#ffb020;font-weight:900;">⏳ Players Waiting for Approval</span>
-        <span id="pending-count" style="background:#a87900;color:white;padding:4px 12px;border-radius:999px;font-weight:900;min-width:36px;text-align:center;">0</span>
-      </div>
-
       <div id="home-players-display" class="players-section">
         <div class="players-header">
           <h3>Registered Players</h3>
@@ -3479,6 +3501,10 @@
       </div>
     </div>
 
+    <div id="view-account" class="card hidden">
+      <div id="account-content"></div>
+    </div>
+
     <div id="view-register" class="card hidden">
       <div class="header">
         <div class="header-logo">
@@ -3489,6 +3515,7 @@
 
       <div class="dashboard-panel">
         <input type="hidden" id="reg-course" value="Cliffside Golf Club">
+        <div id="mgc-golfer-schedule"></div>
 
         <div class="form-group">
           <label>Your Name</label>
@@ -3551,7 +3578,7 @@
       <div class="dashboard-panel">
         <div class="players-header">
           <h3>Team Selection</h3>
-          <span class="players-count">Locked</span>
+          <span class="players-count" id="captain-lock-badge">Locked</span>
         </div>
         <p style="color:#a8b4c5;font-weight:800;margin-top:8px;line-height:1.45;">
           Captains Only unlocks by QR code or Admin Override. Captains add available players to their assigned team.
@@ -3561,7 +3588,7 @@
 
       <div class="players-section">
         <div class="players-header">
-          <h3>Available Players</h3>
+          <h3>Team Picks</h3>
           <span class="players-count" id="captain-player-count">0</span>
         </div>
         <div id="captain-team-assignment-list"></div>
@@ -3646,7 +3673,7 @@
       <div class="header"><h1>✅ Registration Complete!</h1></div>
       <div style="background:#e8f5e9;padding:15px;border-radius:10px;margin:15px 0;">
         <h3 style="color:#2e7d32;">You're In!</h3>
-        <p>Your registration is pending approval.</p>
+        <p id="reg-confirm-message">You're on today's list.</p>
       </div>
       <button class="btn btn-primary" onclick="showView('view-home')">Back to Home</button>
     </div>
@@ -3789,7 +3816,8 @@
           <button class="admin-side-btn" onclick="switchAdminTab('tools', event)"><span>🔔</span><span>Notifications & Backup</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('settings', event)"><span>⚙️</span><span>System</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('statistics', event)"><span>📈</span><span>Statistics</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('league-records', event)"><span>📖</span><span>League Records</span></button>
+          <button class="admin-side-btn" onclick="switchAdminTab('league-records', event)"><span>📖</span><span>History Editor</span></button>
+          <button id="admin-profiles-tab" class="admin-side-btn" onclick="switchAdminTab('profiles', event)"><span>🪪</span><span>Golfer Profiles</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('awards', event)"><span>🏅</span><span>Awards</span></button>
           <button class="admin-side-btn" onclick="switchAdminTab('log', event)"><span>📊</span><span>Activity</span></button>
         </div>
@@ -4048,7 +4076,7 @@
 
               <label style="display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-weight:900;">
                 <input type="checkbox" id="announcement-notify-input" checked style="width:20px;height:20px;">
-                Send notification when published
+                Notify every golfer (bell + phone alerts) when published
               </label>
 
               <div class="announcement-form-actions">
@@ -4073,6 +4101,8 @@
                 <p>Set the number of teams, move players, change captains, and fix team assignments.</p>
               </div>
             </div>
+
+            <div id="mgc-admin-captains"></div>
 
             <div class="approval-note" style="background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.24);">
               <div class="title">🚩 Team Control</div>
@@ -4109,6 +4139,7 @@
               <button class="btn btn-primary" onclick="submitNumTeams()">Save Team Settings</button>
             </div>
 
+            <div id="admin-draft-clock"></div>
             <div class="section-title">Players Waiting for Team</div>
             <div id="team-assignment-list"></div>
 
@@ -4161,6 +4192,16 @@
             </div>
           </div>
 
+          <div id="admin-profiles" class="admin-panel">
+            <div class="admin-panel-header">
+              <div>
+                <h2>Golfer Profiles</h2>
+                <p>See who has signed in, and unlink or relink a profile if someone claimed the wrong name.</p>
+              </div>
+            </div>
+            <div id="admin-profiles-content"></div>
+          </div>
+
           <div id="admin-awards" class="admin-panel">
             <div class="admin-panel-header">
               <div>
@@ -4195,21 +4236,21 @@
             <div class="admin-panel-header">
               <div>
                 <h2>Settings</h2>
-                <p>Control registration windows and manual open/close status.</p>
+                <p>Set the weekly golf days, registration open time, and golf start time. You can also open or close registration today by hand.</p>
               </div>
             </div>
 
             <div class="admin-section">
-              <div class="form-group">
+              <div id="mgc-weekly-scheduler"></div>
+              <div class="form-group" style="display:none;">
                 <label>⏰ Registration Opens At</label>
                 <input type="time" id="open-time" value="06:00">
               </div>
-              <div class="form-group">
+              <div class="form-group" style="display:none;">
                 <label>⏰ Registration Closes At</label>
                 <input type="time" id="cutoff-time" value="09:30">
               </div>
-              <button class="btn btn-primary" onclick="saveSettings()">Save Times</button>
-              <button class="btn btn-warning" id="toggle-registration-btn" onclick="toggleRegistration()">Reopen Registration</button>
+              <div id="mgc-admin-registration"></div>
             </div>
           </div>
 
@@ -4337,7 +4378,7 @@
           <div id="admin-league-records" class="admin-panel">
             <div class="admin-panel-header">
               <div>
-                <h2>League Records</h2>
+                <h2>History Editor</h2>
                 <p>Review, edit, or remove finalized league history without deleting permanent players.</p>
               </div>
             </div>
@@ -4571,7 +4612,7 @@
           showSeasonCenter();
           break;
         case 'records':
-          showLeagueRecords();
+          showHallOfFame();
           break;
         case 'hall':
           showHallOfFame();
@@ -4636,6 +4677,8 @@
     const NOTIFICATIONS_ANNOUNCED_KEY = 'gmg_notifications_announced_remote_ids_v1';
     const ADMIN_DEVICE_KEY = 'gmg_admin_device';
     const NOTIFICATIONS_TABLE = 'notifications';
+    const NOTIFICATIONS_KEEP_DAYS = 14;   // older notifications are hidden from the bell (rows are never deleted)
+    const NOTIFICATIONS_CLEARED_BEFORE_KEY = 'gmg_notifications_cleared_before_v1';
 
     const ADMIN_DEVICE_ID_KEY = 'gmg_admin_device_id';
 
@@ -4736,7 +4779,9 @@
         message: row?.message || row?.content || '',
         target: row?.target || 'admin',
         createdAt: row?.created_at || row?.createdAt || new Date().toISOString(),
-        read: !!(row?.is_read ?? row?.read)
+        read: !!(row?.is_read ?? row?.read),
+        announcementId: row?.announcement_id ?? row?.announcementId ?? null,
+        forMe: !!(row?.for_me ?? row?.forMe ?? (row?.target === 'player'))
       };
     }
 
@@ -4800,7 +4845,10 @@
       const hours = Math.floor(mins / 60);
       if (hours === 1) return '1 hour ago';
       if (hours < 24) return `${hours} hours ago`;
-      return new Date(ts).toLocaleString();
+      const days = Math.floor(hours / 24);
+      if (days === 1) return 'Yesterday';
+      if (days < 7) return `${days} days ago`;
+      return new Date(ts).toLocaleDateString([], { month:'short', day:'numeric' });
     }
 
     function playNotificationSound() {
@@ -4917,33 +4965,48 @@
         const readRemoteIds = getReadNotificationRemoteIds();
         const announcedRemoteIds = getAnnouncedNotificationRemoteIds();
 
-        const result = await window.supabaseClient
-          .from(NOTIFICATIONS_TABLE)
-          .select('*')
-          .in('target', ['admin', 'all'])
-          .order('created_at', { ascending: false })
-          .limit(100);
+        // Phase 5: signed-in golfers get their list (and read / cleared state) from the server, saved per golfer.
+        const serverItems = window.MGCNotify ? await window.MGCNotify.fetchList() : null;
+        let remoteList;
+        if (serverItems) {
+          remoteList = serverItems.map(normalizeNotification);
+        } else {
+          // Not signed in: per-device list. Golfer phones only get league-wide ('all') rows; admin devices also get
+          // admin rows. Anything older than NOTIFICATIONS_KEEP_DAYS is hidden (never deleted).
+          const targets = isAdminDevice() ? ['admin', 'all'] : ['all'];
+          const since = new Date(Date.now() - NOTIFICATIONS_KEEP_DAYS * 86400000).toISOString();
+          const result = await window.supabaseClient
+            .from(NOTIFICATIONS_TABLE)
+            .select('*')
+            .in('target', targets)
+            .gte('created_at', since)
+            .order('created_at', { ascending: false })
+            .limit(100);
 
-        if (result?.error) throw result.error;
+          if (result?.error) throw result.error;
 
-        const clearedRemoteIds = getClearedNotificationRemoteIds();
-        const remoteList = (result.data || [])
-          .map(row => {
-            const n = normalizeNotification(row);
-            // v1.2.8: read/cleared state is device-specific.
-            // Supabase stores the notification itself, but each phone/PC controls
-            // whether that notification is read or hidden on that device.
-            n.read = n.remoteId ? readRemoteIds.has(String(n.remoteId)) : !!n.read;
-            return n;
-          })
-          .filter(n => !n.remoteId || !clearedRemoteIds.has(String(n.remoteId)));
+          const clearedRemoteIds = getClearedNotificationRemoteIds();
+          const clearedBefore = Number(localStorage.getItem(getDeviceScopedKey(NOTIFICATIONS_CLEARED_BEFORE_KEY)) || 0);
+          remoteList = (result.data || [])
+            .map(row => {
+              const n = normalizeNotification(row);
+              // v1.2.8: read/cleared state is device-specific.
+              // Supabase stores the notification itself, but each phone/PC controls
+              // whether that notification is read or hidden on that device.
+              n.read = n.remoteId ? readRemoteIds.has(String(n.remoteId)) : !!n.read;
+              return n;
+            })
+            .filter(n => !n.remoteId || !clearedRemoteIds.has(String(n.remoteId)))
+            .filter(n => new Date(n.createdAt).getTime() > clearedBefore);
+        }
 
         const newRemoteItems = remoteList.filter(n =>
           n.remoteId &&
           !knownRemoteIds.has(String(n.remoteId)) &&
           !announcedRemoteIds.has(String(n.remoteId))
         );
-        const localOnly = before.filter(n => !n.remoteId);
+        const keepAfter = Date.now() - NOTIFICATIONS_KEEP_DAYS * 86400000;
+        const localOnly = before.filter(n => !n.remoteId && new Date(n.createdAt).getTime() > keepAfter);
 
         saveNotifications([...remoteList, ...localOnly]);
         notificationDbAvailable = true;
@@ -5061,16 +5124,20 @@
       if (!mount) return;
       const list = getNotifications();
       if (!list.length) {
-        mount.innerHTML = '<div class="empty-state">No notifications yet</div>';
+        mount.innerHTML = '<div class="empty-state">✅ You’re all caught up</div>';
         return;
       }
       mount.innerHTML = list.map(n => `
-        <div class="notification-item ${n.read ? 'read' : 'unread'}" onclick="markNotificationRead('${n.id}')">
+        <div class="notification-item ${n.read ? 'read' : 'unread'}" onclick="markNotificationRead('${escapeHtml(String(n.id))}')">
           <div><div class="notification-dot"></div></div>
           <div>
-            <div class="notification-title">${n.title}</div>
-            <div class="notification-message">${n.message}</div>
+            ${n.forMe ? '<span class="mgc-for-me">Just for you</span>' : ''}
+            <div class="notification-title">${escapeHtml(n.title)}</div>
+            <div class="notification-message">${escapeHtml(n.message)}</div>
             <div class="notification-time">${timeAgo(n.createdAt)}</div>
+            ${n.announcementId ? '<span class="mgc-open-link">Open announcement →</span>' : ''}
+            ${(n.type === 'captain' || n.type === 'draft_turn') ? '<span class="mgc-open-link">Open team picks →</span>' : ''}
+            ${n.type === 'scorekeeper' ? '<span class="mgc-open-link">Open Live Scorecard →</span>' : ''}
           </div>
         </div>
       `).join('');
@@ -5100,6 +5167,16 @@
       saveNotifications(list.map(n => String(n.id) === String(id) ? { ...n, read: true } : n));
       renderNotificationCenter();
       updateNotificationBadge();
+      if (item?.remoteId && window.MGCNotify) window.MGCNotify.markRead(item.remoteId);
+      if (item?.announcementId && window.MGCNotify) {
+        toggleNotificationCenter(false);
+        window.MGCNotify.openAnnouncement(item.announcementId);
+      } else if ((item?.type === 'captain' || item?.type === 'draft_turn') && window.MGCNotify) {
+        window.MGCNotify.openDraft();
+      } else if (item?.type === 'scorekeeper') {
+        toggleNotificationCenter(false);
+        showView('view-game');
+      }
     }
 
     async function markAllNotificationsRead() {
@@ -5110,6 +5187,20 @@
       saveNotifications(list.map(n => ({ ...n, read: true })));
       renderNotificationCenter();
       updateNotificationBadge();
+      if (window.MGCNotify) await window.MGCNotify.markAllRead();
+    }
+
+    // Phase 5: Clear All hides every notification on this device (and, when signed in, on all of this golfer's devices).
+    async function clearAllNotifications() {
+      const list = getNotifications();
+      addReadNotificationRemoteIds(list.filter(n => n.remoteId).map(n => n.remoteId));
+      addClearedNotificationRemoteIds(list.filter(n => n.remoteId).map(n => n.remoteId));
+      try { localStorage.setItem(getDeviceScopedKey(NOTIFICATIONS_CLEARED_BEFORE_KEY), String(Date.now())); } catch (_) {}
+      saveNotifications([]);
+      if (window.MGCNotify) await window.MGCNotify.clearAll();
+      renderNotificationCenter();
+      updateNotificationBadge();
+      refreshNotificationDebugPanel();
     }
 
     async function clearReadNotifications() {
@@ -5370,6 +5461,9 @@
           draft_default_custom_sequence: settingsRow.draft_default_custom_sequence || ''
         };
 
+        if (window.MGCRegistration) MGCRegistration.mirrorToApp();   // signed-in: show the server's open/lock time
+        if (window.MGCScheduler) await MGCScheduler.init();
+
         appState.teamMode = appState.settings.team_mode || 'auto';
         appState.numTeams = Number(appState.settings.num_teams || 4);
         appState.selectedNumTeams = appState.numTeams;
@@ -5383,6 +5477,7 @@
       await loadTodayLiveScoresFromDb();
       await loadAnnouncements();
       await loadActivityTimeline();
+      if (window.MGCScheduler) await MGCScheduler.init();
 
       renderHome();
       renderAnnouncements();
@@ -5399,6 +5494,8 @@
       renderMoneyGameCentral();
       renderNotificationCenter();
       updateNotificationBadge();
+      // Phase 5c: "your turn to pick" banner / vibration on the captain's device + one targeted alert per pick.
+      try { window.MGCNotify?.checkDraftTurn?.(); } catch (_) {}
     }
 
 
@@ -5609,8 +5706,13 @@
       try {
         if (status) status.textContent = editId ? 'Saving changes...' : 'Publishing...';
         if (appState.announcementsDbAvailable) {
-          await saveAnnouncementPayload(payload, editId);
-          if (shouldNotify) await createNotification('announcement', '📢 ' + title, message, { target:'all' });
+          const viaServer = window.MGCNotify ? await window.MGCNotify.saveAnnouncement(payload, editId, shouldNotify) : false;
+          if (!viaServer) {
+            await saveAnnouncementPayload(payload, editId);
+            if (shouldNotify) await createNotification('announcement', '📢 ' + title, message, { target:'all' });
+          } else if (shouldNotify) {
+            await syncNotificationsFromDb({ announceNew: false, force: true });
+          }
           await loadAnnouncements();
         } else {
           const list = getLocalAnnouncements();
@@ -5639,8 +5741,11 @@
       const nextPriority = a.priority === 'pinned' ? 'normal' : 'pinned';
       try {
         if (appState.announcementsDbAvailable && !String(id).startsWith('local-')) {
-          const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).update({ priority:nextPriority, pinned:nextPriority === 'pinned' }).eq('id', id);
-          if (result?.error) throw result.error;
+          const viaServer = window.MGCNotify ? await window.MGCNotify.setPinned(id, nextPriority === 'pinned') : false;
+          if (!viaServer) {
+            const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).update({ priority:nextPriority, pinned:nextPriority === 'pinned' }).eq('id', id);
+            if (result?.error) throw result.error;
+          }
           await loadAnnouncements();
         } else {
           const list = getLocalAnnouncements().map(x => String(x.id) === String(id) ? normalizeAnnouncement({ ...x, priority:nextPriority, pinned:nextPriority === 'pinned' }) : x);
@@ -5654,8 +5759,11 @@
       if (!confirm('Delete this announcement?')) return;
       try {
         if (appState.announcementsDbAvailable && !String(id).startsWith('local-')) {
-          const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).delete().eq('id', id);
-          if (result?.error) throw result.error;
+          const viaServer = window.MGCNotify ? await window.MGCNotify.deleteAnnouncement(id) : false;
+          if (!viaServer) {
+            const result = await window.supabaseClient.from(ANNOUNCEMENTS_TABLE).delete().eq('id', id);
+            if (result?.error) throw result.error;
+          }
           await loadAnnouncements();
         } else {
           const list = getLocalAnnouncements().filter(x => String(x.id) !== String(id));
@@ -5717,6 +5825,47 @@ function historyPointScore(row) {
 }
 
 function num(value) { const n=Number(value); return Number.isFinite(n) ? n : 0; }
+
+// Last-10 picking stats (display only). Uses existing game_history rows; never changes the draft or scores.
+// Once a golfer has 10 completed rounds, averages stay on the most recent 10 (they do not become a career average).
+// With fewer than 10, the same averages are over the rounds they have. A "money win" is a round with a payout > 0.
+function last10PickStats(player) {
+  const id = String(player?.league_player_id || '');
+  const name = cleanName(player?.name || '');
+  const rows = (appState.leagueHistory || []).filter(row => {
+    const rowId = String(row.league_player_id || row.player_id || '');
+    return (id && rowId === id) || (!id && name && cleanName(playerNameFromRow(row)) === name);
+  }).slice().sort((a, b) => {
+    const da = seasonRowDate(a)?.getTime() || 0;
+    const db_ = seasonRowDate(b)?.getTime() || 0;
+    return db_ - da || Number(b.id || 0) - Number(a.id || 0);
+  }).slice(0, 10);
+  let pointSum = 0, pointN = 0, strokeSum = 0, strokeN = 0, cash = 0;
+  rows.forEach(row => {
+    const pts = historyPointScore(row);
+    if (Number.isFinite(pts)) { pointSum += pts; pointN++; }
+    const st = historyStrokeScore(row);
+    if (st > 0) { strokeSum += st; strokeN++; }
+    if (num(row.money_won || row.winnings || row.payout) > 0) cash++;
+  });
+  return {
+    rounds: rows.length,
+    pointAvg: pointN ? pointSum / pointN : null,
+    strokeAvg: strokeN ? strokeSum / strokeN : null,
+    moneyWins: cash
+  };
+}
+
+function pickStatsHtml(player) {
+  const s = last10PickStats(player);
+  if (!s.rounds) return '<div class="mgc-pick-stats none">No rounds yet</div>';
+  const windowLabel = s.rounds >= 10 ? 'last 10' : (s.rounds === 1 ? '1 round' : s.rounds + ' rounds');
+  const pts = s.pointAvg == null ? '—' : s.pointAvg.toFixed(1);
+  const avg = s.strokeAvg == null ? '—' : s.strokeAvg.toFixed(1);
+  return `<div class="mgc-pick-stats" title="Stroke average, point average, and money wins over ${windowLabel}">
+    <span>${avg} avg</span><span>${pts} pts</span><span>${s.moneyWins} cash / ${s.rounds}</span>
+  </div>`;
+}
 function money(value) { return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(num(value)); }
 
 async function loadLeagueModuleData() {
@@ -5904,16 +6053,16 @@ function renderSeasonCenter() {
     <div class="season-hero">
       <div class="league-kicker">Cliffside ${currentLeagueSeason()} Season</div>
       <div class="league-title">🏅 Season Center</div>
-      <div class="league-subtitle">Your league headquarters for standings, the Player of the Year race, money, trends, and every completed Saturday.</div>
+      <div class="league-subtitle">Your league headquarters for standings, money, trends, and every completed Saturday.</div>
       <div class="season-highlight-grid">
         <div class="season-highlight"><strong>${players.length}</strong><small>Players</small></div>
         <div class="season-highlight"><strong>${events.length}</strong><small>Rounds</small></div>
-        <div class="season-highlight"><strong>${leader?escapeHtml(leader.name):'—'}</strong><small>Season Leader</small></div>
+        <div class="season-highlight"><strong>${pointsLeader?escapeHtml(pointsLeader.name):'—'}</strong><small>Points Leader</small></div>
         <div class="season-highlight"><strong>${moneyLeader?money(moneyLeader.money):'$0'}</strong><small>Money Lead</small></div>
       </div>
     </div>
     <div class="season-grid">
-      <div class="season-panel"><div class="league-section-head"><h3>🏆 Player of the Year</h3><span class="green">Live Race</span></div>${seasonListHtml(standings.slice(0,10),p=>Math.round(p.playerOfYearPoints),()=> 'race points')}</div>
+      <div class="season-panel"><div class="league-section-head"><h3>📊 Points List</h3><span class="green">Season</span></div>${seasonListHtml(players.slice().sort((a,b)=>b.totalPoints-a.totalPoints).slice(0,10),p=>Math.round(p.totalPoints),()=> 'pts')}</div>
       <div class="season-panel"><div class="league-section-head"><h3>💰 Money List</h3><span class="green">Season</span></div>${seasonListHtml(moneyList.slice(0,10),p=>money(p.money),()=> 'won')}</div>
       <div class="season-panel"><div class="league-section-head"><h3>📊 Points Leaders</h3><span class="green">Average</span></div>${seasonListHtml(avgList.slice(0,10),p=>p.avgPoints.toFixed(1),p=>`${Math.round(p.totalPoints)} total`)}</div>
       <div class="season-panel"><div class="league-section-head"><h3>🔥 Trending</h3><span class="green">Last 5</span></div>${seasonListHtml(hotList.slice(0,10),p=>p.last5Avg.toFixed(1),()=> 'last 5 avg')}</div>
@@ -6310,9 +6459,9 @@ function renderUniversalPlayerProfile(){
   const roundCards=[0,1,2,3,4].map(i=>`<div class="upp-round"><strong>${scored[i]??'—'}</strong><small>${i===0?'Latest':`Round ${i+1}`}</small></div>`).join('');
   mount.innerHTML=`<div class="upp-shell">
     <div class="upp-hero"><div class="upp-identity"><div class="upp-avatar-wrap"><div class="upp-avatar" id="upp-avatar">${universalAvatarHtml(player,profile)}</div>${canEdit?'<button class="upp-camera" title="Upload profile photo" onclick="document.getElementById(\'upp-photo-input\').click()">📷</button>':''}</div><div><div class="upp-name">${escapeHtml(player.name)}</div><div class="upp-nickname">${escapeHtml(profile.nickname||'Cliffside League Player')}</div><div class="upp-badges">${badges.map(b=>`<span class="upp-badge">${b}</span>`).join('')}</div><div class="upp-meta">Member since ${memberYear} • Player ID ${escapeHtml(String(player.id).slice(0,8))}</div></div></div></div>
-    <div class="upp-statbar"><div class="upp-stat"><strong>${m.games}</strong><small>Rounds</small></div><div class="upp-stat"><strong>${m.average.toFixed(1)}</strong><small>Career Avg</small></div><div class="upp-stat"><strong>${money(m.moneyWon)}</strong><small>Career Money</small></div><div class="upp-stat"><strong>${m.wins}</strong><small>Wins</small></div><div class="upp-stat"><strong>${streak}</strong><small>Win Streak</small></div><div class="upp-stat"><strong>${rank}</strong><small>POY Rank</small></div></div>
+    <div class="upp-statbar"><div class="upp-stat"><strong>${m.games}</strong><small>Rounds</small></div><div class="upp-stat"><strong>${m.average.toFixed(1)}</strong><small>Career Avg</small></div><div class="upp-stat"><strong>${money(m.moneyWon)}</strong><small>Career Money</small></div><div class="upp-stat"><strong>${m.wins}</strong><small>Wins</small></div><div class="upp-stat"><strong>${streak}</strong><small>Win Streak</small></div><div class="upp-stat"><strong>${rank}</strong><small>Career Rank</small></div></div>
     <div class="upp-body"><div class="upp-grid"><div class="upp-panel"><div class="upp-panel-head"><h3>📈 Performance Snapshot</h3><span>Last 5 rounds</span></div><div class="upp-rounds">${roundCards}</div><div class="upp-snapshot"><div class="upp-mini"><small>Trend</small><strong>${universalTrend(scored)}</strong></div><div class="upp-mini"><small>Current Average</small><strong>${m.average.toFixed(1)}</strong></div><div class="upp-mini"><small>Recent Best</small><strong>${seasonBest??'—'}</strong></div></div><div id="upp-upload-status" class="upp-upload-status"></div></div>
-    <div class="upp-panel"><div class="upp-panel-head"><h3>👤 Player Details</h3><span>${canEdit?'Editable profile':'League profile'}</span></div>${canEdit?universalProfileEditorHtml(profile):universalProfileDetailsHtml(profile)}<div class="upp-actions" style="margin-top:14px;"><button class="upp-action" onclick="showHallPlayer('${escapeHtml(player.id)}')">🏛 View Full Career</button><button class="upp-action" onclick="showTrophyRoom('${escapeHtml(player.name)}')">🏆 View Awards</button><button class="upp-action" onclick="quickNavGo('records')">📖 League Records</button><button class="upp-action" onclick="quickNavGo('history')">📅 Round History</button><button class="upp-action" onclick="quickNavGo('season')">🏅 Season Center</button></div><div class="upp-photo-note">Stats update automatically. Photos and profile details stay connected to this permanent league player.</div></div></div></div>
+    <div class="upp-panel"><div class="upp-panel-head"><h3>👤 Player Details</h3><span>${canEdit?'Editable profile':'League profile'}</span></div>${canEdit?universalProfileEditorHtml(profile):universalProfileDetailsHtml(profile)}<div class="upp-actions" style="margin-top:14px;"><button class="upp-action" onclick="showHallPlayer('${escapeHtml(player.id)}')">🏛 View Full Career</button><button class="upp-action" onclick="showTrophyRoom('${escapeHtml(player.name)}')">🏆 View Awards</button><button class="upp-action" onclick="quickNavGo('hall')">🏛 Hall of Fame</button><button class="upp-action" onclick="quickNavGo('history')">📅 Round History</button><button class="upp-action" onclick="quickNavGo('season')">🏅 Season Center</button></div><div class="upp-photo-note">Stats update automatically. Photos and profile details stay connected to this permanent league player.</div></div></div></div>
   </div>`;
 }
 
@@ -6779,8 +6928,10 @@ function getMyPlayerName() {
 
 
     async function registerPlayer(){
+      // Signed-in golfers register through the server (it enforces the open/lock time). Others use the form below.
+      if (window.MGCRegistration && MGCRegistration.canHandle()) { await MGCRegistration.register(); showView('view-home'); return; }
       try {
-        const name = document.getElementById('reg-name').value.trim();
+        const name = (window.MGCAccounts && MGCAccounts.isLinked()) ? MGCAccounts.accountName() : document.getElementById('reg-name').value.trim();
 
         const course = document.getElementById('reg-course').value;
         if(!name){ alert('Enter name'); return; }
@@ -6831,30 +6982,36 @@ function getMyPlayerName() {
         }
         if (!appState.teams.length) { alert('No teams available yet'); return; }
 
+        const signedIn = !!(window.MGCAccounts && window.MGCAccounts.isLinked && window.MGCAccounts.isLinked());
+        const status = signedIn ? 'approved' : 'pending';
         await db(window.supabaseClient.from('players').insert([{
           name: name,
           league_player_id: leaguePlayerId,
-          
           course: course || 'Cliffside Golf Club',
-          status: 'pending',
+          status,
           team: null,
           registered_at: new Date().toISOString(),
           is_captain: false,
           device_token: null
         }]), 'Register player');
 
-        await recordActivity('registration', 'Player Registered', `${name} registered and is waiting for approval.`, { icon:'📝', actor:name });
+        await recordActivity('registration', 'Player Registered',
+          signedIn ? `${name} registered for today.` : `${name} registered (unsigned walk-up).`,
+          { icon:'📝', actor:name });
 
-        await createNotification(
-          'registration',
-          '👤 New Registration',
-          `${name} is waiting for approval.`,
-          { target: 'admin' }
-        );
+        if (!signedIn) {
+          await createNotification(
+            'registration',
+            '👤 New Registration',
+            `${name} registered as an unsigned walk-up.`,
+            { target: 'admin' }
+          );
+        }
 
         saveThisDevicePlayerName(name);
         document.getElementById('reg-name').value = '';
-        
+        const confirmMsg = document.getElementById('reg-confirm-message');
+        if (confirmMsg) confirmMsg.textContent = signedIn ? "You're in for today's game." : "You're on today's list.";
         showView('view-confirm');
         await loadAllData();
       } catch (err) {
@@ -7323,6 +7480,7 @@ async function showCaptainTeamsPage() {
 
   try {
     await loadAllData();
+    try { await loadLeagueModuleData(); } catch (_) {}
     await ensureCaptainIsOnOwnTeam();
   } catch (err) {
     console.warn('Captain page refresh/repair failed', err);
@@ -7824,6 +7982,71 @@ function getDraftTurnText() {
   return `${captain?.name || getTeamName(slot.teamId)} is picking`;
 }
 
+// ---- Picks so far (display only; derived from the same data the draft already uses) -------------------------------
+// Pick # and team come from the shared draft order. Which golfer was a team's 1st/2nd/... pick comes from players.picked_at
+// (database pick time); if that's empty, the order this device saw them picked, else registration time.
+// Never changes the draft itself.
+function getDraftSeenMap() {
+  const key = 'mgc_pick_seen_' + getTodayKey();
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { map = {}; }
+  return { key, map };
+}
+
+function getPicksSoFar() {
+  const order = buildSharedDraftOrder();
+  const picked = getDraftPickedPlayers();
+  const { key, map } = getDraftSeenMap();
+  let changed = false;
+  const now = Date.now();
+  picked.forEach((p, i) => { if (!map[p.id]) { map[p.id] = now + i; changed = true; } });
+  if (changed) { try { localStorage.setItem(key, JSON.stringify(map)); } catch (_) {} }
+  // picked_at (set by the database when a golfer joins a team) is exact; fall back to what this device saw.
+  const seen = p => { const t = p.picked_at ? Date.parse(p.picked_at) : NaN; return Number.isFinite(t) ? t : Number(map[p.id] || 0); };
+  const byTeam = {};
+  picked.slice()
+    .sort((a, b) => seen(a) - seen(b) || new Date(a.registered_at || 0) - new Date(b.registered_at || 0) || String(a.id).localeCompare(String(b.id)))
+    .forEach(p => { (byTeam[String(p.team)] ||= []).push(p); });
+  const picks = [];
+  for (let i = 0; i < picked.length; i++) {
+    const slot = order[i];
+    let golfer = slot ? (byTeam[String(slot.teamId)] || []).shift() : null;
+    if (!golfer) {   // admin moved someone outside the order: show them anyway
+      const rest = Object.values(byTeam).flat().sort((a, b) => seen(a) - seen(b));
+      golfer = rest[0] || null;
+      if (golfer) byTeam[String(golfer.team)].splice(byTeam[String(golfer.team)].indexOf(golfer), 1);
+    }
+    if (golfer) picks.push({ number: i + 1, teamId: String(golfer.team), name: golfer.name || 'Player' });
+  }
+  return { picks, total: order.length };
+}
+
+function renderDraftClockHtml(options = {}) {
+  const slot = getCurrentDraftSlot();
+  const { picks, total } = getPicksSoFar();
+  if (!total && !picks.length) return '';
+  const myTeam = options.myTeamId ? String(options.myTeamId) : '';
+  const clock = slot
+    ? (() => {
+        const cap = getCaptainForTeamId(slot.teamId);
+        const mine = myTeam && String(slot.teamId) === myTeam;
+        return `<div class="mgc-clock ${mine ? 'mine' : ''}"><span class="mgc-clock-dot"></span>
+          <div><div class="mgc-clock-k">${mine ? 'You’re on the clock' : 'On the clock'}</div>
+          <div class="mgc-clock-v">${escapeHtml(cap?.name || getTeamName(slot.teamId))} · ${escapeHtml(getTeamName(slot.teamId))}</div>
+          <div class="mgc-clock-r">Round ${slot.round} · ${slot.direction === 'custom' ? 'Custom' : (slot.direction === 'up' ? '↑ Up' : '↓ Down')} · ${draftModeLabel(appState.settings?.draft_mode)}</div></div>
+          <span class="mgc-clock-n">Pick #${picks.length + 1} of ${total}</span></div>`;
+      })()
+    : `<div class="mgc-clock done"><span class="mgc-clock-dot"></span><div><div class="mgc-clock-k">Draft complete</div>
+        <div class="mgc-clock-v">All ${total} picks made</div></div></div>`;
+  const list = picks.length
+    ? picks.slice().reverse().map(p => `<li class="${myTeam && p.teamId === myTeam ? 'mine' : ''}"><span class="mgc-pick-n">#${p.number}</span>
+        <span class="mgc-pick-t">${escapeHtml(getTeamName(p.teamId))}</span><span class="mgc-pick-g">${escapeHtml(p.name)}</span></li>`).join('')
+    : '<li class="empty">No picks yet</li>';
+  return `<div class="mgc-picks">${clock}
+    <div class="mgc-picks-h">Picks so far <span>${picks.length}/${total}</span></div>
+    <ol class="mgc-picks-list">${list}</ol></div>`;
+}
+
 function isMyCaptainDraftTurn() {
   if (hasAdminCaptainOverride()) return true;
   const slot = getCurrentDraftSlot();
@@ -7845,6 +8068,8 @@ function renderCaptainTeamsPage() {
   const submitStatus = document.getElementById('captain-submit-team-status');
 
   if (count) count.textContent = availablePlayers.length;
+  const lockBadge = document.getElementById('captain-lock-badge');
+  if (lockBadge) lockBadge.textContent = canAccessCaptainPage() ? '🔓 Unlocked' : '🔒 Locked';
   if (!list) return;
 
   if (!activeTeams.length) {
@@ -7916,7 +8141,7 @@ function renderCaptainTeamsPage() {
             <div class="player-item" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:linear-gradient(180deg,rgba(15,30,44,.92),rgba(6,18,30,.96));padding:12px 14px;border-radius:14px;border:1px solid rgba(148,163,184,.16);margin-bottom:9px;${addDisabled ? 'opacity:.72;' : ''}">
               <div style="min-width:0;">
                 <div style="font-weight:950;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">👤 ${escapeHtml(p.name)}</div>
-                <div class="muted" style="font-size:11px;font-weight:850;margin-top:2px;">AVAILABLE</div>
+                ${pickStatsHtml(p)}
               </div>
               <button class="btn btn-primary btn-small" style="margin:0;white-space:nowrap;padding:11px 18px;border-radius:12px;" onclick="captainSubmitPlayerToTeam('${p.id}')" ${addDisabled ? 'disabled' : ''}>
                 ${addDisabled ? 'Wait' : 'Add'}
@@ -7948,13 +8173,13 @@ function renderCaptainTeamsPage() {
         <h3>${unlockTitle}</h3>
         <span class="players-count">${availablePlayers.length} Available</span>
       </div>
-      <p class="muted" style="font-weight:800;margin-top:8px;line-height:1.45;">
-        Every captain sees the same available-player pool and the same shared picking order. When a player is picked, they disappear from every other captain's list and the next captain goes on the clock.
-      </p>
-      ${turnBanner}
+      <details class="mgc-how"><summary>How picking works</summary>
+        <p>Every captain sees the same available-player pool and the same shared picking order. When a player is picked, they disappear from every other captain's list and the next captain goes on the clock.</p>
+      </details>
+      ${renderDraftClockHtml({ myTeamId: myTeam?.id })}
     </div>
 
-    <div class="section-title">Available Players</div>
+    <div class="section-title">Available Players · ${availablePlayers.length}</div>
     ${availableRows}
 
     <div class="section-title">Your Selected Team</div>
@@ -8051,6 +8276,8 @@ async function captainSubmitPlayerToTeam(playerId, teamIdOverride = '') {
     if (result?.error) throw result.error;
     if (!result?.data?.length) {
       alert('That player was just selected by another captain. Refreshing the draft.');
+    } else {
+      showToast('✅ Player added', `${escapeHtml(player.name || 'Player')} added to ${escapeHtml(getTeamName(teamId))}`);
     }
 
     await loadAllData();
@@ -8079,6 +8306,22 @@ function submitCaptainNumTeams() {
 
 
 function getRegistrationWindowState() {
+  if (window.MGCScheduler) {
+    const reg = MGCScheduler.windowState();
+    return {
+      open: reg.open,
+      now: reg.now,
+      openDate: reg.openDate,
+      cutoffDate: reg.cutoffDate,
+      openTime: reg.openTime,
+      cutoffTime: reg.cutoffTime,
+      startTime: reg.startTime,
+      noGame: !!reg.noGame,
+      state: reg.state,
+      override: reg.override,
+      info: reg.info
+    };
+  }
   const openTime = appState.settings.open_time || '06:00';
   const cutoffTime = appState.settings.cutoff_time || '09:30';
   const now = new Date();
@@ -8119,7 +8362,7 @@ function getEventEngineSnapshot() {
   let stage = 'REGISTRATION_CLOSED';
   let pill = '🔒 Registration Closed';
   let title = 'Registration <span>Closed</span>';
-  let subtitle = 'Registration is closed. Admin can reopen it from Settings if needed.';
+  let subtitle = 'Registration is closed. Admin can reopen it from Settings, or return it to the automatic schedule.';
   let clock = 'Closed';
   let nextAction = 'Admin can reopen registration or begin team setup.';
 
@@ -8155,14 +8398,21 @@ function getEventEngineSnapshot() {
     stage = 'REGISTRATION_OPEN';
     pill = '🟢 Registration Open';
     title = 'Money Game <span>Registration</span>';
-    subtitle = `${approved.length} approved players and ${pending.length} waiting for approval. Registration closes at ${formatTime12(reg.cutoffTime)}.`;
+    subtitle = `${approved.length} player${approved.length===1?'':'s'} registered. Golf starts at ${formatTime12(reg.cutoffTime)}. Registration opens at ${formatTime12(reg.openTime)} / closes at ${formatTime12(reg.cutoffTime)}.`;
     clock = formatCountdown(reg.cutoffDate - reg.now);
-    nextAction = pending.length ? 'Admin should review pending players.' : 'Waiting for more players to register.';
+    nextAction = 'Waiting for more players to register.';
+  } else if (reg.noGame) {
+    stage = 'NO_GAME_TODAY';
+    pill = '📅 Next Game';
+    title = 'No Game <span>Today</span>';
+    subtitle = `Golf starts at ${formatTime12(reg.cutoffTime)}. Registration opens at ${formatTime12(reg.openTime)} / closes at ${formatTime12(reg.cutoffTime)}.`;
+    clock = formatCountdown(reg.openDate - reg.now);
+    nextAction = 'Registration will open automatically at the scheduled time.';
   } else if (reg.now < reg.openDate) {
     stage = 'BEFORE_REGISTRATION';
     pill = '☀️ Before Registration';
     title = 'Money Game <span>Morning</span>';
-    subtitle = `Registration opens at ${formatTime12(reg.openTime)}. Weather, announcements, and notifications are ready.`;
+    subtitle = `Golf starts at ${formatTime12(reg.cutoffTime)}. Registration opens at ${formatTime12(reg.openTime)} / closes at ${formatTime12(reg.cutoffTime)}.`;
     clock = formatCountdown(reg.openDate - reg.now);
     nextAction = 'Registration will open automatically at the scheduled time.';
   }
@@ -8216,7 +8466,7 @@ function getSmartDashboardAction(info) {
   }
 
   if (String(myPlayer.status || '').toLowerCase() === 'pending') {
-    return { label: '⏳ WAITING FOR APPROVAL', note: `Registered as ${myPlayer.name}.`, className: 'waiting', action: null };
+    return { label: "YOU'RE ON THE LIST", note: `Registered as ${myPlayer.name}.`, className: 'waiting', action: null };
   }
 
   if (info.stage === 'FINAL_RESULTS') {
@@ -8369,6 +8619,10 @@ function renderHome() {
   if (playerCount) playerCount.textContent = approved.length;
   const pendingCount = document.getElementById('pending-count');
   if (pendingCount) pendingCount.textContent = pending.length;
+  const pendingBar = document.getElementById('pending-approval-bar');
+  if (pendingBar) pendingBar.style.display = (typeof isAdminDevice === 'function' && isAdminDevice() && pending.length) ? 'flex' : 'none';
+  const pendingWrap = document.getElementById('event-stat-pending-wrap');
+  if (pendingWrap) pendingWrap.style.display = (typeof isAdminDevice === 'function' && isAdminDevice() && pending.length) ? '' : 'none';
 
 const teamCount = getActiveTeamCount();
   renderEventStatusDashboard(approved, pending, teamCount);
@@ -8435,7 +8689,13 @@ const teamCount = getActiveTeamCount();
 
   const registerBtn = document.querySelector('#view-register .btn.btn-primary');
   if (registerBtn) {
-    if (appState.settings.registration_closed) {
+    if (window.MGCScheduler) {
+      const copy = MGCScheduler.golferCopy(regState.info || MGCScheduler.current());
+      registerBtn.disabled = copy.disabled;
+      registerBtn.textContent = copy.button;
+      registerBtn.style.opacity = copy.disabled ? '0.7' : '1';
+      if (hoursDisplay && copy.open12 && copy.close12) hoursDisplay.textContent = `${copy.open12} - ${copy.close12}`;
+    } else if (appState.settings.registration_closed) {
       registerBtn.disabled = true;
       registerBtn.textContent = 'Registration Closed';
       registerBtn.style.opacity = '0.7';
@@ -8454,6 +8714,7 @@ const teamCount = getActiveTeamCount();
     }
   }
 
+  if (window.MGCScheduler) MGCScheduler.renderGolfer();
   refreshRegistrationNamePanel();
 }
 
@@ -10839,6 +11100,12 @@ async function toggleCaptain(id, makeCaptain) {
           : `Auto mode is active. ${approvedCount} approved player${approvedCount === 1 ? '' : 's'} = ${activeCount} team${activeCount === 1 ? '' : 's'}.`;
       }
 
+      const adminDraftClock = document.getElementById('admin-draft-clock');
+      if (adminDraftClock) {
+        const draftRunning = !appState.teamsSubmitted && getDraftCaptainTeams().length > 0 && buildSharedDraftOrder().length > 0;
+        adminDraftClock.innerHTML = draftRunning ? renderDraftClockHtml() : '';
+      }
+
       const teamAssignmentList = document.getElementById('team-assignment-list');
       if (teamAssignmentList) {
         const availablePlayers = approvedPlayers.filter(p => !p.team && !isCaptainPlayer(p));
@@ -11151,6 +11418,14 @@ async function toggleCaptain(id, makeCaptain) {
         appState.settings.open_time = openTime;
         appState.settings.cutoff_time = cutoffTime;
 
+        if (window.MGCScheduler && !MGCScheduler.remoteWritesAllowed()) {
+          renderHome();
+          updateSettingsView();
+          if (window.MGCScheduler) MGCScheduler.renderAll();
+          alert('Saved on this device only. The live database was not changed.');
+          return;
+        }
+
         if (!appState.settingsLiveEnabled) {
           renderHome();
           updateSettingsView();
@@ -11178,6 +11453,7 @@ async function toggleCaptain(id, makeCaptain) {
           };
         }
 
+        if (window.MGCRegistration) await MGCRegistration.syncFromAdmin(openTime, cutoffTime);
         renderHome();
         updateSettingsView();
         alert('Saved!');
@@ -11187,6 +11463,7 @@ async function toggleCaptain(id, makeCaptain) {
     }
 
     function updateSettingsView() {
+      if (window.MGCScheduler) MGCScheduler.renderAdmin();
       const openInput = document.getElementById('open-time');
       const cutoffInput = document.getElementById('cutoff-time');
       const toggleBtn = document.getElementById('toggle-registration-btn');
@@ -11211,6 +11488,14 @@ async function toggleCaptain(id, makeCaptain) {
 
     async function toggleRegistration() {
       try {
+        if (window.MGCScheduler && !MGCScheduler.remoteWritesAllowed()) {
+          const info = MGCScheduler.current();
+          await MGCScheduler.setOverride(info.override === 'closed' ? 'automatic' : 'closed');
+          renderHome();
+          renderAdminPlayers();
+          updateSettingsView();
+          return;
+        }
         const nextState = !appState.settings.registration_closed;
         const result = await db(
           window.supabaseClient
@@ -11224,6 +11509,7 @@ async function toggleCaptain(id, makeCaptain) {
         if (result.data?.[0]) {
           appState.settings = { ...appState.settings, ...result.data[0] };
         }
+        if (window.MGCRegistration) await MGCRegistration.syncFromAdmin(null, null, nextState);
         renderHome();
         renderAdminPlayers();
         updateSettingsView();
@@ -12184,6 +12470,8 @@ async function toggleCaptain(id, makeCaptain) {
       if(t==='statistics') loadStatisticsModule();
       if(t==='league-records') loadAdminLeagueRecords();
       if(t==='awards') renderAdminAwards();
+      if(t==='profiles' && window.MGCAccounts) MGCAccounts.renderAdminProfiles();
+      if(t==='teams' && window.MGCCaptains) MGCCaptains.refresh();
     }
 
     function logout(){ showView('view-home'); }
@@ -12275,23 +12563,28 @@ async function resetDailyGameIfNeeded() {
 
   // Today's registration table must start empty. Updating team/captain fields
   // was not enough because yesterday's registered names remained in players.
+  // Only clear rows registered BEFORE today: a phone opening the app for the first time at 8 AM
+  // must not wipe golfers who already registered at 6 AM.
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
   await db(
     window.supabaseClient
       .from('players')
       .delete()
-      .not('id', 'is', null),
+      .lt('registered_at', startOfToday.toISOString()),
     'Daily reset registered players'
   );
 
+  // Yesterday's captains are already cleared: deleting yesterday's roster rows empties teams.captain_id
+  // (database rule ON DELETE SET NULL). Do NOT clear captain_id here, or a phone opening at 8 AM would
+  // wipe the captains the admin picked at 7:45. Only reset rosters that were submitted before today.
   await db(
     window.supabaseClient
       .from('teams')
       .update({
-        captain_id: null,
         roster_submitted: false,
         roster_submitted_at: null
       })
-      .not('id', 'is', null),
+      .or(`roster_submitted_at.is.null,roster_submitted_at.lt."${startOfToday.toISOString()}"`),
     'Daily reset teams'
   );
 
@@ -12517,5 +12810,12 @@ async function resetDailyGameIfNeeded() {
 
     window.addEventListener('load', initApp);
   </script>
+  <script src="mgc-accounts.js"></script>
+  <script src="mgc-scheduler.js"></script>
+  <script src="mgc-registration.js"></script>
+  <script src="mgc-captains.js"></script>
+<script src="mgc-nav.js"></script>
+<script src="mgc-push-config.js"></script>
+<script src="mgc-notify.js"></script>
 </body>
 </html>
