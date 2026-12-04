@@ -519,7 +519,7 @@
         const on = t.getAttribute('aria-pressed') !== 'true';
         t.setAttribute('aria-pressed', on ? 'true' : 'false');
         mem.schedule = draftFromForm(rootEl);
-        renderAdmin();
+        renderAll();
         return;
       }
       const openKey = t.getAttribute('data-open');
@@ -534,7 +534,7 @@
           onSet: hhmm => {
             t.setAttribute('data-value', hhmm);
             mem.schedule = draftFromForm(rootEl);
-            renderAdmin();
+            renderAll();
           }
         });
         return;

@@ -1,9 +1,8 @@
--- PENDING — do not apply to production until Gabe approves.
+-- PENDING — apply only in an isolated test database until Gabe approves production.
 -- Weekly schedule for registration windows.
 --
--- Storage already works without this file: the preview app can read/write
--- settings key=weekly_schedule, JSON in the existing `value` text column.
--- The current production app only reads key=app, so that row is ignored.
+-- Storage already works without this file: settings key=weekly_schedule, JSON in
+-- the existing `value` text column. The current production app only reads key=app.
 --
 -- This migration teaches the existing Phase 3 functions to honor the weekly
 -- schedule, so the server (not just the phone) opens and closes registration
@@ -12,11 +11,12 @@
 -- override stored in the JSON (override.date + override.mode open|closed)
 -- beats the weekly template for that Eastern date.
 --
--- Behavior change when applied: today, a date with no registration_windows
--- row is treated as 06:00–09:30 every day. After this, Monday–Friday and
+-- Behavior change when applied: a date with no registration_windows row is
+-- currently treated as 06:00–09:30 every day. After this, Monday–Friday and
 -- Sunday default to no game unless the admin turns that day on.
 --
--- Not applied. Isolated tests can opt in by executing this file.
+-- The return type of _registration_window(date) is unchanged so this can be
+-- applied with CREATE OR REPLACE (no DROP, no CASCADE).
 
 create or replace function public._weekly_schedule()
 returns jsonb
@@ -38,17 +38,19 @@ as $$
                'sat', jsonb_build_object('enabled', true,  'open', '06:00', 'start', '09:30'),
                'sun', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30')
              ),
-             'override', 'null'::jsonb
+             'override', null
            )
          end
   from (select 1) one
   left join public.settings s on s.key = 'weekly_schedule'
 $$;
 
+-- Same return type as Phase 3. Times come from a per-date row when present,
+-- otherwise from the weekly template (Saturday default 06:00–09:30).
 create or replace function public._registration_window(p_golf_date date)
 returns table (
   golf_date date, open_time time, lock_time time, force_closed boolean,
-  opens_at timestamptz, locks_at timestamptz, has_game boolean, force_open boolean
+  opens_at timestamptz, locks_at timestamptz
 )
 language plpgsql
 stable
@@ -59,64 +61,86 @@ declare
   sched jsonb := public._weekly_schedule();
   dow text;
   day jsonb;
-  enabled boolean;
   o time;
   l time;
   fc boolean := false;
-  fo boolean := false;
   ov jsonb;
 begin
-  -- Per-date row still wins when present.
   if exists (select 1 from public.registration_windows rw where rw.golf_date = p_golf_date) then
     return query
       select rw.golf_date, rw.open_time, rw.lock_time, rw.force_closed,
              (p_golf_date + rw.open_time) at time zone 'America/New_York',
-             (p_golf_date + rw.lock_time) at time zone 'America/New_York',
-             true, false
+             (p_golf_date + rw.lock_time) at time zone 'America/New_York'
       from public.registration_windows rw
       where rw.golf_date = p_golf_date;
     return;
   end if;
 
-  dow := lower(to_char(p_golf_date, 'DY')); -- SUN, MON, ... in a C locale? to_char DY is locale-dependent.
-  -- Use ISO dow instead: 1=Monday .. 7=Sunday.
   dow := (array['mon','tue','wed','thu','fri','sat','sun'])[extract(isodow from p_golf_date)::int];
   day := sched -> 'days' -> dow;
-  enabled := coalesce((day ->> 'enabled')::boolean, dow = 'sat');
-  o := coalesce((day ->> 'open')::time, time '06:00');
-  l := coalesce((day ->> 'start')::time, time '09:30');
+  o := coalesce(nullif(day ->> 'open', '')::time, time '06:00');
+  l := coalesce(nullif(day ->> 'start', '')::time, time '09:30');
   ov := sched -> 'override';
-  if ov is not null and ov ? 'date' and (ov ->> 'date')::date = p_golf_date then
+  if ov is not null and jsonb_typeof(ov) = 'object' and (ov ->> 'date') = p_golf_date::text then
     if ov ->> 'mode' = 'closed' then fc := true; end if;
-    if ov ->> 'mode' = 'open' then fo := true; enabled := true; end if;
   end if;
 
   return query
     select p_golf_date, o, l, fc,
            (p_golf_date + o) at time zone 'America/New_York',
-           (p_golf_date + l) at time zone 'America/New_York',
-           enabled, fo;
+           (p_golf_date + l) at time zone 'America/New_York';
 end;
 $$;
 
 create or replace function public._registration_state(p_golf_date date)
 returns text
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select case
-           when w.force_closed then 'closed'
-           when w.force_open then 'open'
-           when not w.has_game then 'no_game'
-           when public._mgc_now() <  w.opens_at then 'not_open'
-           when public._mgc_now() >= w.locks_at then 'locked'
-           else 'open'
-         end
-  from public._registration_window(p_golf_date) w
+declare
+  w record;
+  sched jsonb;
+  dow text;
+  day jsonb;
+  enabled boolean;
+  ov jsonb;
+  force_open boolean := false;
+  has_row boolean;
+begin
+  select * into w from public._registration_window(p_golf_date);
+  select exists (select 1 from public.registration_windows rw where rw.golf_date = p_golf_date) into has_row;
+
+  sched := public._weekly_schedule();
+  dow := (array['mon','tue','wed','thu','fri','sat','sun'])[extract(isodow from p_golf_date)::int];
+  day := sched -> 'days' -> dow;
+  enabled := coalesce((day ->> 'enabled')::boolean, dow = 'sat');
+  ov := sched -> 'override';
+  if ov is not null and jsonb_typeof(ov) = 'object' and (ov ->> 'date') = p_golf_date::text then
+    if ov ->> 'mode' = 'open' then force_open := true; end if;
+  end if;
+
+  -- A per-date registration_windows row still wins (Phase 3 admin window).
+  if has_row then
+    return case
+             when w.force_closed then 'closed'
+             when public._mgc_now() <  w.opens_at then 'not_open'
+             when public._mgc_now() >= w.locks_at then 'locked'
+             else 'open'
+           end;
+  end if;
+
+  if w.force_closed then return 'closed'; end if;
+  if force_open then return 'open'; end if;
+  if not enabled then return 'no_game'; end if;
+  if public._mgc_now() <  w.opens_at then return 'not_open'; end if;
+  if public._mgc_now() >= w.locks_at then return 'locked'; end if;
+  return 'open';
+end;
 $$;
 
+-- Same body as Phase 3, plus a no_game rejection so a disabled weekday cannot sneak in.
 create or replace function public.register_for_today()
 returns jsonb
 language plpgsql

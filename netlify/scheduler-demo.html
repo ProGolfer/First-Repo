@@ -2,69 +2,129 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Weekly scheduler preview — Money Game Central</title>
   <link rel="stylesheet" href="mgc-theme.css">
   <style>
-    body { max-width: 430px; margin: 0 auto; padding: 16px 14px 40px; }
-    h1 { font-family: var(--mgc-display), sans-serif; font-size: 28px; margin: 8px 0 4px; }
-    .lead { color: var(--mgc-muted); font-weight: 650; margin: 0 0 16px; font-size: 14px; line-height: 1.4; }
+    body { max-width: 430px; margin: 0 auto; padding: 16px 14px 48px; }
+    h1 { font-family: var(--mgc-display), sans-serif; font-size: 28px; margin: 4px 0 2px; }
+    h1 span { display: block; font-size: 15px; color: var(--mgc-gold); letter-spacing: .12em; }
+    .lead { color: var(--mgc-muted); font-weight: 650; margin: 0 0 14px; font-size: 13px; line-height: 1.4; }
     .btn { appearance: none; border: 0; border-radius: 14px; padding: 14px 16px; font-weight: 800; }
     .btn-primary { background: #15803d; color: #fff; width: 100%; min-height: 52px; font-size: 16px; }
     .btn-primary[disabled] { opacity: .55; background: #163525; color: #cfe9d6; }
     .btn-back { margin-top: 8px; width: 100%; background: transparent; color: #cfe9d6; border: 1px solid rgba(255,255,255,.12); }
-    .panel { margin-top: 18px; }
-    .shot-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
-    .shot-bar a { font-size: 12px; font-weight: 700; color: #f6d98b; text-decoration: none; padding: 6px 8px; border: 1px solid rgba(233,196,106,.25); border-radius: 999px; }
+    .clock { margin: 0 0 16px; padding: 14px; border-radius: 18px; border: 1px solid rgba(233,196,106,.2); background: rgba(2,8,5,.45); }
+    .clock h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #f6d98b; }
+    .clock .now { margin: 0 0 10px; font-weight: 850; font-size: 16px; color: #fff; }
+    .clock-presets, .clock-days { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+    .clock-presets button, .clock-days button {
+      appearance: none; border-radius: 999px; border: 1px solid rgba(255,255,255,.12);
+      background: rgba(10,23,17,.85); color: #cfe9d6; font-weight: 750; font-size: 12px; padding: 8px 10px;
+    }
+    .clock-presets button[aria-pressed="true"], .clock-days button[aria-pressed="true"] {
+      background: rgba(21,128,61,.45); border-color: rgba(74,222,128,.45); color: #bbf7d0;
+    }
+    .section-label { margin: 16px 0 8px; font-size: 13px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #f6d98b; }
+    #golfer-preview { margin-bottom: 8px; }
   </style>
   <script src="mgc-scheduler.js"></script>
 </head>
 <body>
-  <p class="lead">Fake data only. This page never reads or writes the live database.</p>
-  <div class="shot-bar">
-    <a href="?shot=admin">Admin</a>
-    <a href="?shot=picker">Time picker</a>
-    <a href="?shot=open">Golfer · open</a>
-    <a href="?shot=closed">Golfer · closed</a>
-  </div>
-  <div id="demo-root"></div>
-  <script>
-    const params = new URLSearchParams(location.search);
-    const shot = params.get('shot') || 'admin';
-    // Saturday, Dec 5, 2026. Open = 8:00 AM ET, closed = 10:00 AM ET.
-    const instants = {
-      admin: '2026-12-05T13:00:00.000Z',   // 8:00 AM ET, mid-window
-      picker: '2026-12-05T13:00:00.000Z',
-      open: '2026-12-05T13:00:00.000Z',
-      closed: '2026-12-05T15:00:00.000Z'   // 10:00 AM ET, after 9:30 start
-    };
-    window.MGC_SCHEDULER_NOW = instants[shot] || instants.admin;
-    const root = document.getElementById('demo-root');
+  <p class="lead">Fake data only. This page never reads or writes the live database. Safe to tap around on your phone.</p>
+  <h1>SCHEDULER <span>PREVIEW</span></h1>
 
-    function golferView(title) {
-      const copy = MGCScheduler.golferCopy(MGCScheduler.current());
-      root.innerHTML =
-        '<h1>REGISTER <span style="display:block;font-size:16px;color:#e9c46a;">' + title + '</span></h1>' +
-        MGCScheduler.golferStatusHtml() +
-        '<button class="btn btn-primary"' + (copy.disabled ? ' disabled' : '') + '>' + copy.button + '</button>' +
-        '<button class="btn btn-back">← Back</button>';
+  <div class="clock" id="fake-clock">
+    <h3>Fake clock (Eastern)</h3>
+    <p class="now" id="clock-label">Saturday, Dec 5, 2026 · 8:00 AM ET</p>
+    <div class="clock-days" id="clock-days"></div>
+    <div class="clock-presets" id="clock-presets"></div>
+  </div>
+
+  <div class="section-label">What a golfer sees</div>
+  <div id="golfer-preview">
+    <div id="mgc-golfer-schedule"></div>
+    <button class="btn btn-primary" id="golfer-register-btn">Register for Today's Game</button>
+  </div>
+
+  <div class="section-label">Admin settings</div>
+  <div id="mgc-weekly-scheduler"></div>
+
+  <script>
+    const DAYS = [
+      { ymd: '2026-12-04', label: 'Fri' },
+      { ymd: '2026-12-05', label: 'Sat' },
+      { ymd: '2026-12-06', label: 'Sun' },
+      { ymd: '2027-03-13', label: 'DST Sat' },
+      { ymd: '2027-03-14', label: 'DST Sun' }
+    ];
+    const PRESETS = [
+      { hhmm: '05:30', label: '5:30 AM' },
+      { hhmm: '06:00', label: '6:00 AM' },
+      { hhmm: '08:00', label: '8:00 AM' },
+      { hhmm: '09:30', label: '9:30 AM' },
+      { hhmm: '10:00', label: '10:00 AM' }
+    ];
+    const clock = { ymd: '2026-12-05', hhmm: '08:00' };
+
+    function applyClock() {
+      window.MGC_SCHEDULER_NOW = MGCScheduler.instantAtEt(clock.ymd, clock.hhmm).toISOString();
+      const label = document.getElementById('clock-label');
+      const parts = clock.ymd.split('-');
+      const pretty = MGCScheduler.time12(clock.hhmm);
+      const dayName = ({ '2026-12-04': 'Friday, Dec 4, 2026', '2026-12-05': 'Saturday, Dec 5, 2026', '2026-12-06': 'Sunday, Dec 6, 2026', '2027-03-13': 'Saturday, Mar 13, 2027', '2027-03-14': 'Sunday, Mar 14, 2027' })[clock.ymd] || clock.ymd;
+      label.textContent = dayName + ' · ' + pretty + ' ET';
+      document.querySelectorAll('#clock-days button').forEach(b => b.setAttribute('aria-pressed', b.getAttribute('data-ymd') === clock.ymd ? 'true' : 'false'));
+      document.querySelectorAll('#clock-presets button').forEach(b => b.setAttribute('aria-pressed', b.getAttribute('data-hhmm') === clock.hhmm ? 'true' : 'false'));
+      if (window.MGCScheduler) MGCScheduler.renderAll();
+      paintGolfer();
     }
 
-    async function start() {
-      await MGCScheduler.init();
-      if (shot === 'open') {
-        golferView("TODAY'S GAME");
-      } else if (shot === 'closed') {
-        golferView("TODAY'S GAME");
-      } else {
-        document.querySelector('p.lead').insertAdjacentHTML('afterend', '<h1>SETTINGS <span style="display:block;font-size:16px;color:#e9c46a;">Weekly schedule</span></h1>');
-        root.innerHTML = '<div id="mgc-weekly-scheduler"></div>';
-        MGCScheduler.renderAdmin();
-        if (shot === 'picker') {
-          const btn = document.querySelector('[data-start="sat"]') || document.querySelector('[data-open="sat"]');
-          if (btn) btn.click();
-        }
+    function paintGolfer() {
+      const mount = document.getElementById('mgc-golfer-schedule');
+      if (mount) mount.innerHTML = MGCScheduler.golferStatusHtml();
+      const copy = MGCScheduler.golferCopy(MGCScheduler.current());
+      const btn = document.getElementById('golfer-register-btn');
+      if (btn) {
+        btn.disabled = copy.disabled;
+        btn.textContent = copy.button;
       }
+    }
+
+    function fillClock() {
+      const days = document.getElementById('clock-days');
+      days.innerHTML = DAYS.map(d => '<button type="button" data-ymd="' + d.ymd + '">' + d.label + '</button>').join('');
+      days.addEventListener('click', ev => {
+        const b = ev.target.closest('button'); if (!b) return;
+        clock.ymd = b.getAttribute('data-ymd');
+        applyClock();
+      });
+      const presets = document.getElementById('clock-presets');
+      presets.innerHTML = PRESETS.map(p => '<button type="button" data-hhmm="' + p.hhmm + '">' + p.label + '</button>').join('') +
+        '<button type="button" data-custom="1">Custom time</button>';
+      presets.addEventListener('click', ev => {
+        const b = ev.target.closest('button'); if (!b) return;
+        if (b.getAttribute('data-custom')) {
+          MGCScheduler.openPicker({
+            title: 'Fake clock',
+            value: clock.hhmm,
+            onSet: hhmm => { clock.hhmm = hhmm; applyClock(); }
+          });
+          return;
+        }
+        clock.hhmm = b.getAttribute('data-hhmm');
+        applyClock();
+      });
+    }
+
+    const _renderAll = () => {};
+    async function start() {
+      fillClock();
+      window.MGC_SCHEDULER_NOW = MGCScheduler.instantAtEt(clock.ymd, clock.hhmm).toISOString();
+      await MGCScheduler.init();
+      const orig = MGCScheduler.renderAll;
+      MGCScheduler.renderAll = function () { orig(); paintGolfer(); };
+      applyClock();
     }
     start();
   </script>
