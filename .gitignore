@@ -1,1 +1,4 @@
 tests/node_modules/
+
+# Local Netlify CLI state (do not commit)
+.netlify/
