@@ -38,10 +38,104 @@
   function defaultDay(enabled) {
     return { enabled: !!enabled, open: '06:00', start: '09:30' };
   }
+  const CIRCLE_DAYS = [
+    { key: 'sun', ch: 'S' }, { key: 'mon', ch: 'M' }, { key: 'tue', ch: 'T' },
+    { key: 'wed', ch: 'W' }, { key: 'thu', ch: 'T' }, { key: 'fri', ch: 'F' }, { key: 'sat', ch: 'S' }
+  ];
+  const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+  function defaultCard() {
+    return { id: 'c1', start: '09:30', open: '06:00', days: ['sat'], enabled: true };
+  }
   function defaultSchedule() {
     const days = {};
     DAYS.forEach(d => { days[d.key] = defaultDay(d.key === 'sat'); });
-    return { version: 1, days, override: null };
+    return { version: 1, days, cards: [defaultCard()], override: null };
+  }
+
+  function normalizeCard(raw, fallbackId) {
+    const days = [];
+    const srcDays = Array.isArray(raw && raw.days) ? raw.days : [];
+    DAY_ORDER.forEach(k => { if (srcDays.indexOf(k) !== -1) days.push(k); });
+    const open = validHhmm(raw && raw.open) ? raw.open : '06:00';
+    const start = validHhmm(raw && raw.start) ? raw.start : '09:30';
+    return {
+      id: String((raw && raw.id) || fallbackId || ('c' + Math.random().toString(36).slice(2, 8))),
+      start, open, days,
+      enabled: raw && raw.enabled === false ? false : true
+    };
+  }
+  function daysFromCards(cards) {
+    const days = {};
+    DAYS.forEach(d => { days[d.key] = defaultDay(false); });
+    (cards || []).forEach(card => {
+      (card.days || []).forEach(k => {
+        if (!days[k]) return;
+        days[k] = { enabled: !!card.enabled, open: card.open, start: card.start };
+      });
+    });
+    return days;
+  }
+  function cardsFromDays(days) {
+    const groups = {};
+    const order = [];
+    DAYS.forEach(({ key }) => {
+      const d = days && days[key];
+      if (!d || !d.enabled) return;
+      const gk = d.open + '|' + d.start;
+      if (!groups[gk]) { groups[gk] = { open: d.open, start: d.start, days: [] }; order.push(gk); }
+      groups[gk].days.push(key);
+    });
+    if (!order.length) return [defaultCard()];
+    return order.map((gk, i) => ({ id: 'c' + (i + 1), start: groups[gk].start, open: groups[gk].open, days: groups[gk].days, enabled: true }));
+  }
+  function claimedDays(cards, exceptId) {
+    const used = {};
+    (cards || []).forEach(c => {
+      if (exceptId && c.id === exceptId) return;
+      (c.days || []).forEach(k => { used[k] = c; });
+    });
+    return used;
+  }
+  function formatRepeat(dayKeys) {
+    const keys = DAY_ORDER.filter(k => (dayKeys || []).indexOf(k) !== -1);
+    if (!keys.length) return 'No days';
+    if (keys.length === 1) return KEY_TO_LABEL[keys[0]];
+    const short = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+    return keys.map(k => short[k]).join(', ');
+  }
+  function timeRange(open, start) {
+    const o = time12(open), s = time12(start);
+    if (!o || !s) return '';
+    const oAm = o.slice(-2), sAm = s.slice(-2);
+    if (oAm === sAm) return o.slice(0, -3) + '-' + s;
+    return o + '-' + s;
+  }
+  function golferLine(info) {
+    const day = (info.hasGame ? info.dayLabel : (info.upcoming && info.upcoming.label)) || '';
+    const start = info.hasGame || info.override ? info.startTime : (info.upcoming && info.upcoming.start);
+    const openT = info.hasGame || info.override ? info.openTime : (info.upcoming && info.upcoming.open);
+    if (!start || !openT || !day) return info.state === 'open' ? 'Registration is open.' : 'No game is scheduled.';
+    const start12 = time12(start);
+    const open12 = time12(openT);
+    const range = timeRange(openT, start);
+    if (info.state === 'not_open' || (info.state === 'no_game' && info.upcoming)) {
+      if (info.state === 'not_open') return 'Registration opens ' + day + ' ' + open12;
+      if (info.now && info.upcoming && info.now.getTime() < info.upcoming.opensAt.getTime()) {
+        return 'Registration opens ' + day + ' ' + open12;
+      }
+    }
+    if (info.state === 'open' || (info.hasGame && info.state !== 'closed')) {
+      return day + ' golf ' + start12 + ', registration open ' + range;
+    }
+    if (info.state === 'closed' && info.hasGame) {
+      return day + ' golf ' + start12 + ', registration closed';
+    }
+    if (info.state === 'closed' && info.override === 'closed') {
+      return day ? (day + ' golf ' + start12 + ', registration closed') : 'Registration is closed today.';
+    }
+    if (info.upcoming) return day + ' golf ' + start12 + ', registration ' + range;
+    return 'No game is scheduled.';
   }
 
   function validHhmm(v) {
@@ -61,15 +155,27 @@
   function normalize(raw) {
     const base = defaultSchedule();
     if (!raw || typeof raw !== 'object') return base;
-    DAYS.forEach(({ key }) => {
-      const src = (raw.days && raw.days[key]) || raw[key] || {};
-      const open = validHhmm(src.open) ? src.open : '06:00';
-      const start = validHhmm(src.start) ? src.start : (validHhmm(src.close) ? src.close : '09:30');
-      base.days[key] = { enabled: !!src.enabled, open, start };
-    });
+    const hasDays = !!(raw.days || raw.mon || raw.sat);
+    const hasCards = Array.isArray(raw.cards) && raw.cards.length;
+    if (hasDays) {
+      DAYS.forEach(({ key }) => {
+        const src = (raw.days && raw.days[key]) || raw[key] || {};
+        const open = validHhmm(src.open) ? src.open : '06:00';
+        const start = validHhmm(src.start) ? src.start : (validHhmm(src.close) ? src.close : '09:30');
+        base.days[key] = { enabled: !!src.enabled, open, start };
+      });
+    }
+    if (hasCards) {
+      base.cards = raw.cards.map((c, i) => normalizeCard(c, 'c' + (i + 1)));
+      if (!hasDays) base.days = daysFromCards(base.cards);
+    } else {
+      base.cards = cardsFromDays(base.days);
+    }
     const o = raw.override;
     if (o && /^\d{4}-\d{2}-\d{2}$/.test(o.date) && (o.mode === 'open' || o.mode === 'closed')) {
       base.override = { date: o.date, mode: o.mode };
+    } else {
+      base.override = null;
     }
     return base;
   }
@@ -210,11 +316,12 @@
       status = 'no_game';
     }
     const lead = [startLine, windowLine].filter(Boolean).join('. ');
-    return { headline, button, startLine, windowLine, lead, start12, open12, close12, when, status, disabled: info.state !== 'open' };
+    const line = golferLine(info);
+    return { headline, button, startLine, windowLine, lead, line, start12, open12, close12, when, status, disabled: info.state !== 'open' };
   }
 
   // ---- storage (never writes to production unless the go-live flag is set) ----
-  const mem = { schedule: defaultSchedule(), loaded: false };
+  const mem = { schedule: defaultSchedule(), loaded: false, edit: null };
 
   function remoteWritesAllowed() {
     return root.MGC_SCHEDULER_REMOTE_WRITES === true;
@@ -248,6 +355,17 @@
 
   async function save(schedule, options) {
     const next = normalize(schedule);
+    const seen = {};
+    (next.cards || []).forEach(c => {
+      (c.days || []).forEach(k => {
+        if (seen[k]) {
+          const err = new Error('That day already has a game time.');
+          err.code = 'day_conflict';
+          throw err;
+        }
+        seen[k] = c.id;
+      });
+    });
     for (const { key, label } of DAYS) {
       const d = next.days[key];
       if (d.enabled && minutesOf(d.open) >= minutesOf(d.start)) {
@@ -298,42 +416,53 @@
     };
   }
 
-  // ---- alarm-clock picker ----
+
+  // ---- Alexa-style alarm list + edit screen ----
   const CSS = `
-.mgc-sched{margin:0 0 16px;padding:14px;border-radius:18px;background:rgba(2,8,5,.45);border:1px solid rgba(233,196,106,.16);color:#eef4ef}
-.mgc-sched h3{margin:0 0 6px;font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:#f6d98b}
-.mgc-sched-help{margin:0 0 12px;color:#93a69b;font-size:13px;font-weight:650;line-height:1.4}
-.mgc-sched-days{display:flex;gap:6px;margin:0 0 12px}
-.mgc-sched-day{flex:1;min-width:0;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(10,23,17,.8);color:#93a69b;font-weight:800;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
-.mgc-sched-day[aria-pressed="true"]{background:rgba(21,128,61,.45);border-color:rgba(74,222,128,.45);color:#bbf7d0}
-.mgc-sched-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid rgba(255,255,255,.07)}
-.mgc-sched-row .label{font-weight:800;color:#cfe9d6;font-size:14px}
-.mgc-sched-times{display:flex;flex-direction:column;gap:8px;margin-top:4px}
-.mgc-time-btn{appearance:none;width:100%;text-align:left;padding:12px 14px;border-radius:14px;border:1px solid rgba(233,196,106,.22);background:rgba(2,8,5,.6);color:#fff;font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}
-.mgc-time-btn small{display:block;color:#93a69b;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:2px}
-.mgc-sched-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-.mgc-sched-actions .btn{min-height:48px;width:100%}
-.mgc-sched-note{margin-top:8px;color:#93a69b;font-size:12px;font-weight:650;line-height:1.4}
-.mgc-sched-status{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.22);color:#d1fae5;font-weight:750;font-size:13px}
-.mgc-sched-status.manual{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.3);color:#fde68a}
-.mgc-golfer-sched{margin:0 0 14px;padding:14px 16px;border-radius:16px;border:1px solid rgba(74,222,128,.28);background:rgba(2,8,5,.45)}
-.mgc-golfer-sched .start{font-size:18px;font-weight:900;color:#fff;margin:0 0 4px}
-.mgc-golfer-sched .window{font-size:14px;font-weight:750;color:#cfe9d6;margin:0 0 6px}
-.mgc-golfer-sched .headline{font-size:13px;font-weight:700;color:#93a69b;margin:0}
+.mgc-sched{margin:0 0 12px;color:#eef4ef}
+.mgc-alarm{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:16px 16px;margin:0 0 10px;border:0;border-radius:18px;background:rgba(12,22,18,.92);box-shadow:0 1px 0 rgba(255,255,255,.04) inset;color:inherit}
+.mgc-alarm.is-off{opacity:.5}
+.mgc-alarm-time{font-size:40px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:#fff}
+.mgc-alarm-sub{margin-top:6px;font-size:13px;font-weight:600;color:#93a69b;line-height:1.35}
+.mgc-alarm-body{flex:1;min-width:0;border:0;background:transparent;color:inherit;text-align:left;padding:0}
+.mgc-toggle{flex:none;width:52px;height:32px;border-radius:999px;border:0;background:#3a4a43;position:relative;padding:0}
+.mgc-toggle[aria-checked="true"]{background:#34c759}
+.mgc-toggle i{position:absolute;top:2px;left:2px;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .15s ease}
+.mgc-toggle[aria-checked="true"] i{left:22px}
+.mgc-add{width:52px;height:52px;border-radius:50%;border:0;background:#e9c46a;color:#1a1406;font-size:32px;line-height:1;font-weight:600;display:flex;align-items:center;justify-content:center;margin:8px auto 4px}
+.mgc-today{width:100%;min-height:44px;margin-top:10px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#cfe9d6;font-weight:700;font-size:15px}
+.mgc-today-back{width:100%;min-height:44px;margin-top:8px;border:0;background:transparent;color:#93a69b;font-weight:700;font-size:14px}
+.mgc-sched-msg{margin:8px 0 0;color:#f5c16c;font-size:13px;font-weight:650;min-height:0}
+.mgc-edit-top{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.mgc-edit-top button{border:0;background:transparent;color:#93a69b;font-weight:700;font-size:16px;min-height:44px;padding:0 8px}
+.mgc-edit-top .save{color:#4ade80}
+.mgc-edit-title{font-size:15px;font-weight:800;color:#fff}
+.mgc-edit-time{text-align:center;font-size:44px;font-weight:600;font-variant-numeric:tabular-nums;color:#fff;margin:4px 0 8px;letter-spacing:-.02em}
+.mgc-edit-hint{text-align:center;font-size:12px;font-weight:700;color:#93a69b;margin:0 0 8px}
+.mgc-circles{display:flex;justify-content:space-between;gap:4px;margin:14px 0}
+.mgc-circle{width:42px;height:42px;border-radius:50%;border:0;background:#24302b;color:#93a69b;font-weight:800;font-size:14px}
+.mgc-circle[aria-pressed="true"]{background:#34c759;color:#07210d}
+.mgc-open-row{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:0 4px;margin:6px 0 12px;border:0;border-top:1px solid rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.08);background:transparent;color:#eef4ef;font-weight:700;font-size:16px;border-radius:0}
+.mgc-open-row.on{color:#4ade80}
+.mgc-open-row span:last-child{color:#93a69b;font-variant-numeric:tabular-nums}
+.mgc-open-row.on span:last-child{color:#4ade80}
+.mgc-delete{width:100%;min-height:48px;margin-top:8px;border:0;background:transparent;color:#f87171;font-weight:700;font-size:16px}
+.mgc-golfer-sched{margin:0 0 14px;color:#eef4ef;font-size:15px;font-weight:650;line-height:1.4}
 .mgc-picker-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:flex;align-items:flex-end;justify-content:center}
-.mgc-picker{width:100%;max-width:430px;background:#0b1712;border-radius:22px 22px 0 0;border:1px solid rgba(233,196,106,.2);padding:14px 14px calc(14px + env(safe-area-inset-bottom));color:#eef4ef;z-index:9999}
-.mgc-picker h4{margin:0 0 12px;text-align:center;font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:#f6d98b}
+.mgc-picker{width:100%;max-width:430px;background:#0b1712;border-radius:22px 22px 0 0;border:1px solid rgba(255,255,255,.08);padding:14px 14px calc(14px + env(safe-area-inset-bottom));color:#eef4ef;z-index:9999}
+.mgc-picker h4{margin:0 0 12px;text-align:center;font-size:15px;font-weight:800;color:#fff}
 .mgc-picker-wheels{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;height:216px;mask-image:linear-gradient(to bottom,transparent,black 18%,black 82%,transparent);-webkit-mask-image:linear-gradient(to bottom,transparent,black 18%,black 82%,transparent)}
 .mgc-wheel{overflow-y:auto;scroll-snap-type:y mandatory;height:216px;border-radius:14px;background:rgba(2,8,5,.6);border:1px solid rgba(255,255,255,.08);-webkit-overflow-scrolling:touch}
 .mgc-wheel::-webkit-scrollbar{width:0}
 .mgc-wheel-pad{height:84px;flex-shrink:0}
 .mgc-wheel-item{height:48px;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:850;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.4)}
 .mgc-wheel-item[data-selected="true"]{color:#fff}
-.mgc-picker-highlight{pointer-events:none;position:absolute;left:8px;right:8px;top:84px;height:48px;border-radius:12px;border:1px solid rgba(233,196,106,.28);background:rgba(233,196,106,.08)}
+.mgc-picker-highlight{pointer-events:none;position:absolute;left:8px;right:8px;top:84px;height:48px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06)}
 .mgc-picker-body{position:relative}
 .mgc-picker-bar{display:flex;gap:8px;margin-top:12px}
 .mgc-picker-bar button{flex:1;min-height:48px;border-radius:14px;font-weight:800;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#eef4ef}
-.mgc-picker-bar button.ok{background:#15803d;border-color:#22c55e;color:#fff}
+.mgc-picker-bar button.ok{background:#34c759;border-color:#34c759;color:#07210d}
+.mgc-wheels-wrap{position:relative;margin:0 0 8px}
 `;
 
   function ensureCss() {
@@ -357,6 +486,74 @@
     return String(h).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
   }
 
+  function fillWheel(wheel, values, selected) {
+    const pad = '<div class="mgc-wheel-pad"></div>';
+    wheel.innerHTML = pad + values.map(v => {
+      const lab = typeof v === 'number' ? String(v).padStart(2, '0') : v;
+      const sel = String(v) === String(selected) ? ' data-selected="true"' : '';
+      return '<div class="mgc-wheel-item" data-value="' + String(v) + '"' + sel + '>' + lab + '</div>';
+    }).join('') + pad;
+  }
+  function valueOfWheel(wheel) {
+    const mid = wheel.scrollTop + wheel.clientHeight / 2;
+    let best = null, bestDist = Infinity;
+    const items = wheel.querySelectorAll('.mgc-wheel-item');
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i];
+      const c = el.offsetTop + el.clientHeight / 2;
+      const dist = Math.abs(c - mid);
+      if (dist < bestDist) { bestDist = dist; best = el; }
+    }
+    if (best) {
+      for (let i = 0; i < items.length; i++) items[i].setAttribute('data-selected', items[i] === best ? 'true' : 'false');
+      return best.getAttribute('data-value');
+    }
+    return null;
+  }
+  function scrollWheel(wheel, value) {
+    const item = wheel.querySelector('[data-value="' + value + '"]');
+    if (!item) return;
+    wheel.scrollTop = item.offsetTop - wheel.clientHeight / 2 + item.clientHeight / 2;
+    const items = wheel.querySelectorAll('.mgc-wheel-item');
+    for (let i = 0; i < items.length; i++) items[i].setAttribute('data-selected', items[i] === item ? 'true' : 'false');
+  }
+  function wheelsHtml() {
+    return '<div class="mgc-wheels-wrap"><div class="mgc-picker-highlight"></div>' +
+      '<div class="mgc-picker-wheels">' +
+      '<div class="mgc-wheel" data-wheel="hour"></div>' +
+      '<div class="mgc-wheel" data-wheel="minute"></div>' +
+      '<div class="mgc-wheel" data-wheel="ampm"></div>' +
+      '</div></div>';
+  }
+  function bindWheels(rootEl, hhmm, onChange) {
+    const hourWheel = rootEl.querySelector('[data-wheel="hour"]');
+    const minWheel = rootEl.querySelector('[data-wheel="minute"]');
+    const ampmWheel = rootEl.querySelector('[data-wheel="ampm"]');
+    if (!hourWheel || !minWheel || !ampmWheel) return;
+    const start = hhmmToParts(hhmm);
+    const hours = []; for (let i = 1; i <= 12; i++) hours.push(i);
+    const mins = []; for (let i = 0; i < 60; i++) mins.push(i);
+    fillWheel(hourWheel, hours, start.hour);
+    fillWheel(minWheel, mins, start.minute);
+    fillWheel(ampmWheel, ['AM', 'PM'], start.ampm);
+    function read() {
+      const h = parseInt(valueOfWheel(hourWheel) || start.hour, 10);
+      const m = parseInt(valueOfWheel(minWheel) || start.minute, 10);
+      const ap = valueOfWheel(ampmWheel) || start.ampm;
+      return partsToHhmm(h, m, ap);
+    }
+    [hourWheel, minWheel, ampmWheel].forEach(w => {
+      w.addEventListener('scroll', () => { if (typeof onChange === 'function') onChange(read()); }, { passive: true });
+    });
+    if (root.requestAnimationFrame) {
+      root.requestAnimationFrame(() => {
+        scrollWheel(hourWheel, start.hour);
+        scrollWheel(minWheel, start.minute);
+        scrollWheel(ampmWheel, start.ampm);
+      });
+    }
+  }
+
   function openPicker(opts) {
     const d = root.document;
     closePicker();
@@ -366,71 +563,15 @@
     backdrop.id = 'mgc-time-picker';
     backdrop.innerHTML = '<div class="mgc-picker" role="dialog" aria-label="Choose a time">' +
       '<h4>' + String(opts.title || 'Set time') + '</h4>' +
-      '<div class="mgc-picker-body"><div class="mgc-picker-highlight"></div>' +
-      '<div class="mgc-picker-wheels">' +
-      '<div class="mgc-wheel" data-wheel="hour"></div>' +
-      '<div class="mgc-wheel" data-wheel="minute"></div>' +
-      '<div class="mgc-wheel" data-wheel="ampm"></div>' +
-      '</div></div>' +
+      '<div class="mgc-picker-body">' + wheelsHtml() + '</div>' +
       '<div class="mgc-picker-bar"><button type="button" data-act="cancel">Cancel</button>' +
       '<button type="button" class="ok" data-act="ok">Set Time</button></div></div>';
     d.body.appendChild(backdrop);
-
-    const hourWheel = backdrop.querySelector('[data-wheel="hour"]');
-    const minWheel = backdrop.querySelector('[data-wheel="minute"]');
-    const ampmWheel = backdrop.querySelector('[data-wheel="ampm"]');
-
-    function fill(wheel, values, selected) {
-      const pad = '<div class="mgc-wheel-pad"></div>';
-      wheel.innerHTML = pad + values.map(v => {
-        const lab = typeof v === 'number' ? String(v).padStart(2, '0') : v;
-        const sel = String(v) === String(selected) ? ' data-selected="true"' : '';
-        return '<div class="mgc-wheel-item" data-value="' + String(v) + '"' + sel + '>' + lab + '</div>';
-      }).join('') + pad;
-    }
-    const hours = []; for (let i = 1; i <= 12; i++) hours.push(i);
-    const mins = []; for (let i = 0; i < 60; i++) mins.push(i);
-    fill(hourWheel, hours, start.hour);
-    fill(minWheel, mins, start.minute);
-    fill(ampmWheel, ['AM', 'PM'], start.ampm);
-
-    function scrollToValue(wheel, value, smooth) {
-      const item = wheel.querySelector('[data-value="' + value + '"]');
-      if (!item) return;
-      wheel.scrollTop = item.offsetTop - wheel.clientHeight / 2 + item.clientHeight / 2;
-      wheel.querySelectorAll('.mgc-wheel-item').forEach(el => {
-        el.setAttribute('data-selected', el === item ? 'true' : 'false');
-      });
-    }
-    function valueOf(wheel) {
-      const mid = wheel.scrollTop + wheel.clientHeight / 2;
-      let best = null, bestDist = Infinity;
-      wheel.querySelectorAll('.mgc-wheel-item').forEach(el => {
-        const c = el.offsetTop + el.clientHeight / 2;
-        const dist = Math.abs(c - mid);
-        if (dist < bestDist) { bestDist = dist; best = el; }
-      });
-      if (best) {
-        wheel.querySelectorAll('.mgc-wheel-item').forEach(el => el.setAttribute('data-selected', el === best ? 'true' : 'false'));
-        return best.getAttribute('data-value');
-      }
-      return null;
-    }
-    [hourWheel, minWheel, ampmWheel].forEach(w => {
-      w.addEventListener('scroll', () => valueOf(w), { passive: true });
-    });
-    root.requestAnimationFrame(() => {
-      scrollToValue(hourWheel, start.hour);
-      scrollToValue(minWheel, start.minute);
-      scrollToValue(ampmWheel, start.ampm);
-    });
-
+    let current = opts.value;
+    bindWheels(backdrop, opts.value, v => { current = v; });
     function finish(ok) {
-      const h = parseInt(valueOf(hourWheel) || start.hour, 10);
-      const m = parseInt(valueOf(minWheel) || start.minute, 10);
-      const ap = valueOf(ampmWheel) || start.ampm;
       closePicker();
-      if (ok && typeof opts.onSet === 'function') opts.onSet(partsToHhmm(h, m, ap));
+      if (ok && typeof opts.onSet === 'function') opts.onSet(current || partsToHhmm(start.hour, start.minute, start.ampm));
     }
     backdrop.addEventListener('click', ev => {
       if (ev.target === backdrop) finish(false);
@@ -445,109 +586,140 @@
     if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
-  // ---- admin + golfer render ----
-  function draftFromForm(rootEl) {
-    const next = normalize(mem.schedule);
-    if (!rootEl) return next;
-    DAYS.forEach(({ key }) => {
-      const btn = rootEl.querySelector('[data-day="' + key + '"]');
-      const open = rootEl.querySelector('[data-open="' + key + '"]');
-      const start = rootEl.querySelector('[data-start="' + key + '"]');
-      if (btn) next.days[key].enabled = btn.getAttribute('aria-pressed') === 'true';
-      if (open && validHhmm(open.getAttribute('data-value'))) next.days[key].open = open.getAttribute('data-value');
-      if (start && validHhmm(start.getAttribute('data-value'))) next.days[key].start = start.getAttribute('data-value');
-    });
-    return next;
+  function listHtml() {
+    const s = mem.schedule;
+    const cards = s.cards || cardsFromDays(s.days);
+    const info = current();
+    const items = cards.map(c => {
+      const off = c.enabled ? '' : ' is-off';
+      return '<div class="mgc-alarm' + off + '">' +
+        '<button type="button" class="mgc-alarm-body" data-edit="' + c.id + '"><div class="mgc-alarm-time">' + time12(c.start) + '</div>' +
+        '<div class="mgc-alarm-sub">' + formatRepeat(c.days) + '<br>Registration opens ' + time12(c.open) + '</div></button>' +
+        '<button type="button" class="mgc-toggle" data-toggle="' + c.id + '" role="switch" aria-checked="' + (c.enabled ? 'true' : 'false') + '" aria-label="On or off"><i></i></button>' +
+        '</div>';
+    }).join('');
+    let today = '';
+    if (info.override) {
+      today = '<button type="button" class="mgc-today" data-act="' + (info.override === 'closed' ? 'open-today' : 'close-today') + '">' +
+        (info.override === 'closed' ? 'Open registration now' : 'Close registration now') + '</button>' +
+        '<button type="button" class="mgc-today-back" data-act="automatic">Back to schedule</button>';
+    } else if (info.state === 'open') {
+      today = '<button type="button" class="mgc-today" data-act="close-today">Close registration now</button>';
+    } else {
+      today = '<button type="button" class="mgc-today" data-act="open-today">Open registration now</button>';
+    }
+    return '<div class="mgc-sched" id="mgc-weekly-scheduler-card">' +
+      items +
+      '<button type="button" class="mgc-add" data-act="add" aria-label="Add a game time">+</button>' +
+      today +
+      '<p class="mgc-sched-msg" id="mgc-sched-msg"></p>' +
+      '</div>';
+  }
+
+  function editHtml(edit) {
+    const wheelLabel = edit.wheel === 'open' ? 'Registration opens' : 'Golf starts';
+    const wheelValue = edit.wheel === 'open' ? edit.open : edit.start;
+    const circles = CIRCLE_DAYS.map(d => {
+      const on = (edit.days || []).indexOf(d.key) !== -1;
+      return '<button type="button" class="mgc-circle" data-day="' + d.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + d.ch + '</button>';
+    }).join('');
+    const msg = edit.message ? '<p class="mgc-sched-msg">' + edit.message + '</p>' : '';
+    return '<div class="mgc-sched" id="mgc-weekly-scheduler-card" data-editing="' + edit.id + '">' +
+      '<div class="mgc-edit-top">' +
+      '<button type="button" data-act="cancel">Cancel</button>' +
+      '<div class="mgc-edit-title">' + (edit.isNew ? 'New game' : 'Edit') + '</div>' +
+      '<button type="button" class="save" data-act="save">Save</button>' +
+      '</div>' +
+      '<div class="mgc-edit-time">' + time12(edit.start) + '</div>' +
+      '<div class="mgc-edit-hint">' + wheelLabel + '</div>' +
+      wheelsHtml() +
+      '<div class="mgc-circles">' + circles + '</div>' +
+      '<button type="button" class="mgc-open-row' + (edit.wheel === 'open' ? ' on' : '') + '" data-act="edit-open">' +
+      '<span>Registration opens</span><span>' + time12(edit.open) + '</span></button>' +
+      msg +
+      (edit.isNew ? '' : '<button type="button" class="mgc-delete" data-act="delete">Delete</button>') +
+      '</div>';
   }
 
   function adminHtml() {
-    const s = mem.schedule;
-    const info = current();
-    const copy = golferCopy(info);
-    let statusCls = 'mgc-sched-status';
-    let statusTxt = 'Today follows the automatic schedule. ' + copy.lead;
-    if (info.override === 'open') { statusCls += ' manual'; statusTxt = 'Today is manually OPEN. This beats the weekly schedule.'; }
-    if (info.override === 'closed') { statusCls += ' manual'; statusTxt = 'Today is manually CLOSED. This beats the weekly schedule.'; }
-    const dayBtns = DAYS.map(d => {
-      const on = s.days[d.key].enabled;
-      return '<button type="button" class="mgc-sched-day" data-day="' + d.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + d.label + '</button>';
-    }).join('');
-    const rows = DAYS.filter(d => s.days[d.key].enabled).map(d => {
-      const day = s.days[d.key];
-      return '<div class="mgc-sched-times" data-times="' + d.key + '">' +
-        '<div class="mgc-sched-row"><div class="label">' + KEY_TO_LABEL[d.key] + '</div></div>' +
-        '<button type="button" class="mgc-time-btn" data-open="' + d.key + '" data-value="' + day.open + '">' +
-        '<small>Registration opens</small>' + time12(day.open) + '</button>' +
-        '<button type="button" class="mgc-time-btn" data-start="' + d.key + '" data-value="' + day.start + '">' +
-        '<small>Golf starts (registration closes)</small>' + time12(day.start) + '</button>' +
-        '</div>';
-    }).join('');
-    const remoteNote = remoteWritesAllowed()
-      ? 'Saving will store the weekly schedule in the database as settings key weekly_schedule.'
-      : 'This preview does not save the schedule to the live database. Changes stay on this device until production is approved.';
-    return '<div class="mgc-sched" id="mgc-weekly-scheduler-card">' +
-      '<h3>Weekly golf schedule</h3>' +
-      '<p class="mgc-sched-help">Turn a day on for a game. Set when registration opens, and when golf starts — registration closes at the start time, automatically, in Eastern time.</p>' +
-      '<div class="' + statusCls + '" id="mgc-sched-today-status">' + statusTxt + '</div>' +
-      '<div class="mgc-sched-days">' + dayBtns + '</div>' +
-      rows +
-      '<div class="mgc-sched-actions">' +
-      '<button type="button" class="btn btn-primary" data-act="save">Save weekly schedule</button>' +
-      '<button type="button" class="btn btn-secondary" data-act="open-today">Open registration today</button>' +
-      '<button type="button" class="btn btn-warning" data-act="close-today">Close registration today</button>' +
-      '<button type="button" class="btn btn-secondary" data-act="automatic">Use automatic schedule</button>' +
-      '</div>' +
-      '<p class="mgc-sched-note" id="mgc-sched-msg">' + remoteNote + '</p>' +
-      '</div>';
+    return mem.edit ? editHtml(mem.edit) : listHtml();
   }
 
   function golferStatusHtml() {
     const copy = golferCopy(current());
-    return '<div class="mgc-golfer-sched" id="mgc-golfer-schedule-card" data-state="' + copy.status + '">' +
-      (copy.startLine ? '<p class="start">' + copy.startLine + '</p>' : '') +
-      (copy.windowLine ? '<p class="window">' + copy.windowLine + '</p>' : '') +
-      '<p class="headline">' + copy.headline + '</p></div>';
+    return '<div class="mgc-golfer-sched" id="mgc-golfer-schedule-card" data-state="' + copy.status + '">' + copy.line + '</div>';
+  }
+
+  function applyEditCard() {
+    const edit = mem.edit;
+    if (!edit) return;
+    if (!edit.days.length) { edit.message = 'Pick at least one day.'; renderAdmin(); return; }
+    if (minutesOf(edit.open) >= minutesOf(edit.start)) {
+      edit.message = 'Registration has to open before golf starts.';
+      renderAdmin();
+      return;
+    }
+    const used = claimedDays(mem.schedule.cards, edit.id);
+    const clash = edit.days.filter(k => used[k]);
+    if (clash.length) {
+      edit.message = 'That day already has a game time.';
+      renderAdmin();
+      return;
+    }
+    const card = normalizeCard(edit, edit.id);
+    const cards = (mem.schedule.cards || []).slice();
+    const idx = cards.findIndex(c => c.id === edit.id);
+    if (idx >= 0) cards[idx] = card;
+    else cards.push(card);
+    const next = normalize({ cards, override: mem.schedule.override });
+    mem.edit = null;
+    return save(next);
   }
 
   function bindAdmin(rootEl) {
-    if (!rootEl) return;
+    if (!rootEl || rootEl.getAttribute('data-bound')) return;
+    rootEl.setAttribute('data-bound', '1');
     rootEl.addEventListener('click', ev => {
       const t = ev.target.closest ? ev.target.closest('button') : ev.target;
       if (!t) return;
-      const day = t.getAttribute('data-day');
-      if (day) {
-        const on = t.getAttribute('aria-pressed') !== 'true';
-        t.setAttribute('aria-pressed', on ? 'true' : 'false');
-        mem.schedule = draftFromForm(rootEl);
-        renderAll();
+      const toggleId = t.getAttribute('data-toggle');
+      if (toggleId) {
+        ev.preventDefault(); ev.stopPropagation();
+        const cards = (mem.schedule.cards || []).map(c => c.id === toggleId ? Object.assign({}, c, { enabled: !c.enabled }) : c);
+        save(normalize({ cards, override: mem.schedule.override }));
         return;
       }
-      const openKey = t.getAttribute('data-open');
-      const startKey = t.getAttribute('data-start');
-      if (openKey || startKey) {
-        const which = openKey ? 'open' : 'start';
-        const key = openKey || startKey;
-        const label = which === 'open' ? 'Registration opens' : 'Golf starts';
-        openPicker({
-          title: KEY_TO_LABEL[key] + ' · ' + label,
-          value: t.getAttribute('data-value'),
-          onSet: hhmm => {
-            t.setAttribute('data-value', hhmm);
-            mem.schedule = draftFromForm(rootEl);
-            renderAll();
-          }
-        });
+      const editId = t.getAttribute('data-edit');
+      if (editId) {
+        const card = (mem.schedule.cards || []).find(c => c.id === editId);
+        if (card) { mem.edit = Object.assign({}, normalizeCard(card, card.id), { isNew: false, wheel: 'start', message: '' }); renderAdmin(); }
+        return;
+      }
+      const day = t.getAttribute('data-day');
+      if (day && mem.edit) {
+        const days = (mem.edit.days || []).slice();
+        const i = days.indexOf(day);
+        if (i === -1) days.push(day); else days.splice(i, 1);
+        mem.edit.days = days;
+        mem.edit.message = '';
+        renderAdmin();
         return;
       }
       const act = t.getAttribute('data-act');
-      if (act === 'save') {
-        save(draftFromForm(rootEl)).then(out => {
-          const msg = rootEl.querySelector('#mgc-sched-msg');
-          if (msg) msg.textContent = out.remote ? 'Weekly schedule saved.' : 'Saved on this device only. The live database was not changed.';
-        }).catch(err => {
-          const msg = rootEl.querySelector('#mgc-sched-msg');
-          if (msg) msg.textContent = err.message || 'Could not save.';
-        });
+      if (act === 'add') {
+        mem.edit = { id: 'c' + Date.now(), start: '09:30', open: '06:00', days: [], enabled: true, isNew: true, wheel: 'start', message: '' };
+        renderAdmin();
+      }
+      if (act === 'cancel') { mem.edit = null; renderAdmin(); }
+      if (act === 'save') applyEditCard();
+      if (act === 'delete' && mem.edit && !mem.edit.isNew) {
+        const cards = (mem.schedule.cards || []).filter(c => c.id !== mem.edit.id);
+        mem.edit = null;
+        save(normalize({ cards: cards.length ? cards : [defaultCard()], override: mem.schedule.override }));
+      }
+      if (act === 'edit-open' && mem.edit) {
+        mem.edit.wheel = mem.edit.wheel === 'open' ? 'start' : 'open';
+        renderAdmin();
       }
       if (act === 'open-today') setOverride('open');
       if (act === 'close-today') setOverride('closed');
@@ -558,9 +730,20 @@
   function renderAdmin() {
     const mount = root.document && root.document.getElementById('mgc-weekly-scheduler');
     if (!mount) return;
-    const keepBind = !mount.getAttribute('data-bound');
     mount.innerHTML = adminHtml();
-    if (keepBind) { bindAdmin(mount); mount.setAttribute('data-bound', '1'); }
+    bindAdmin(mount);
+    if (mem.edit) {
+      const val = mem.edit.wheel === 'open' ? mem.edit.open : mem.edit.start;
+      bindWheels(mount, val, hhmm => {
+        if (!mem.edit) return;
+        if (mem.edit.wheel === 'open') mem.edit.open = hhmm;
+        else mem.edit.start = hhmm;
+        const timeEl = mount.querySelector('.mgc-edit-time');
+        if (timeEl) timeEl.textContent = time12(mem.edit.start);
+        const openVal = mount.querySelector('.mgc-open-row span:last-child');
+        if (openVal) openVal.textContent = time12(mem.edit.open);
+      });
+    }
     syncLegacyInputs();
   }
   function renderGolfer() {
@@ -568,10 +751,7 @@
     if (mount) mount.innerHTML = golferStatusHtml();
     const copy = golferCopy(current());
     const hours = root.document && root.document.getElementById('registration-hours-display');
-    if (hours && copy.open12 && copy.close12) hours.textContent = copy.open12 + ' - ' + copy.close12;
-    if (typeof root.renderHome === 'function') {
-      try { /* already in a renderHome path sometimes */ } catch (_) {}
-    }
+    if (hours) hours.textContent = copy.line || (copy.open12 + ' - ' + copy.close12);
     const btn = root.document && root.document.querySelector('#view-register .btn.btn-primary');
     if (btn) {
       btn.disabled = copy.disabled;
@@ -606,7 +786,8 @@
 
   const api = {
     TZ, DAYS, SETTINGS_KEY, LOCAL_KEY,
-    defaultSchedule, normalize, validHhmm, time12,
+    defaultSchedule, normalize, validHhmm, time12, formatRepeat, golferLine,
+    daysFromCards, cardsFromDays,
     ymdInEt, weekdayKey, instantAtEt, stateAt, nextGame, golferCopy,
     load, save, setOverride, current, windowState, init,
     renderAdmin, renderGolfer, renderAll, openPicker, closePicker,

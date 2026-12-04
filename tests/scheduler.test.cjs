@@ -206,30 +206,56 @@ test('turning a weekday on with custom times is used that day', () => {
   assert.equal(after.state, 'closed');
 });
 
-test('admin HTML has day toggles and two time buttons per enabled day (open + start)', async () => {
+test('admin HTML is a simple alarm list: big start time, days, open time, on/off, and +', async () => {
   const { document, S } = loadWithDom(SAT_8AM);
   await S.init();
   const html = document.getElementById('mgc-weekly-scheduler').innerHTML;
-  assert.match(html, /Weekly golf schedule/);
-  assert.match(html, /data-day="sat" aria-pressed="true"/);
-  assert.match(html, /data-day="mon" aria-pressed="false"/);
-  assert.match(html, /data-open="sat"/);
-  assert.match(html, /data-start="sat"/);
-  assert.match(html, /Golf starts \(registration closes\)/);
-  assert.match(html, /Open registration today/);
-  assert.match(html, /Use automatic schedule/);
-  assert.match(html, /does not save the schedule to the live database/);
+  assert.match(html, /mgc-alarm/);
+  assert.match(html, /9:30 AM/);
+  assert.match(html, /Saturday/);
+  assert.match(html, /Registration opens 6:00 AM/);
+  assert.match(html, /data-toggle="c1"/);
+  assert.match(html, /data-act="add"/);
+  assert.match(html, /Close registration now/);
+  assert.doesNotMatch(html, /Weekly golf schedule/);
+  assert.doesNotMatch(html, /Turn a day on for a game/);
 });
 
-test('golfer status HTML always shows start, open, and close, and the button is disabled when closed', () => {
+test('edit screen has a scroll wheel, day circles, registration opens, Save, Cancel, and Delete', () => {
+  const S = loadScheduler({ now: SAT_8AM });
+  S._mem.edit = { id: 'c1', start: '09:30', open: '06:00', days: ['sat'], enabled: true, isNew: false, wheel: 'start', message: '' };
+  const html = S.adminHtml();
+  assert.match(html, /data-wheel="hour"/);
+  assert.match(html, /data-wheel="minute"/);
+  assert.match(html, /data-wheel="ampm"/);
+  assert.match(html, /data-day="sat" aria-pressed="true"/);
+  assert.match(html, /data-day="sun" aria-pressed="false"/);
+  assert.match(html, /Registration opens/);
+  assert.match(html, /data-act="save"/);
+  assert.match(html, /data-act="cancel"/);
+  assert.match(html, /data-act="delete"/);
+});
+
+test('golfer status HTML is one simple line, and the button is disabled when closed', () => {
   const S = loadScheduler({ now: SAT_10AM });
   const html = S.golferStatusHtml();
-  assert.match(html, /Golf starts at 9:30 AM/);
-  assert.match(html, /Registration opens at 6:00 AM \/ closes at 9:30 AM/);
+  assert.match(html, /Saturday golf 9:30 AM, registration closed/);
   assert.match(html, /data-state="closed"/);
   const copy = S.golferCopy(S.current());
   assert.equal(copy.disabled, true);
   assert.match(copy.button, /Closed at 9:30 AM/);
+  assert.match(copy.line, /Saturday golf 9:30 AM, registration closed/);
+});
+
+test('two cards cannot claim the same day', async () => {
+  const S = loadScheduler({ now: SAT_8AM });
+  const sched = S.defaultSchedule();
+  sched.cards = [
+    { id: 'c1', start: '09:30', open: '06:00', days: ['sat'], enabled: true },
+    { id: 'c2', start: '08:00', open: '06:00', days: ['sat'], enabled: true }
+  ];
+  delete sched.days;
+  await assert.rejects(() => S.save(sched), /already has a game time/);
 });
 
 test('alarm picker converts hour, minute, and AM/PM like a phone alarm', () => {
