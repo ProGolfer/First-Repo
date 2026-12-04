@@ -60,7 +60,9 @@ test('P3 UI: open -> Register to Play Today -> "You\'re in ✅" (auto-approved) 
   const notes = [];
   const g = await signedInGolfer(db, 'a@example.test', 'Fake Alpha', { createNotification: async (...a) => notes.push(a), loadAllData: async () => {} });
   assert.match(g.card(), /data-state="open"/);
-  assert.match(g.card(), /Locks at 9:30 AM · 1h 30m left/);
+  assert.match(g.card(), /Golf starts at 9:30 AM/);
+  assert.match(g.card(), /Registration opens at 6:00 AM \/ closes at 9:30 AM/);
+  assert.match(g.card(), /1h 30m left/);
   assert.equal(g.R.canHandle(), true);
   const out = await g.R.register();
   assert.equal(out.result, 'registered');
@@ -83,7 +85,9 @@ test('P3 UI: after lock the card says locked; a tap cannot sneak in', async () =
   await setNow(db, '2026-11-28T14:31:00Z');   // 9:31 AM ET
   const g = await signedInGolfer(db, 'a@example.test', 'Fake Alpha');
   assert.match(g.card(), /data-state="locked"/);
-  assert.match(g.card(), /It locked at 9:30 AM/);
+  assert.match(g.card(), /Golf starts at 9:30 AM/);
+  assert.match(g.card(), /closes at 9:30 AM/);
+  assert.match(g.card(), /Registration closed/);
   await g.R.register();
   assert.match(g.card(), /Registration is locked for today/);
   assert.equal(Number((await db.query('select count(*)::int c from public.players')).rows[0].c), 0);
@@ -107,7 +111,9 @@ test('P3 UI: admin lock-time control follows the existing Save / Close buttons; 
   assert.equal(await golfer.R.syncFromAdmin('06:00', '11:00'), null);
   await setNow(db, '2026-11-28T14:45:00Z');   // 9:45 — open only because the admin moved the lock to 10:00
   await golfer.R.refresh();
-  assert.match(golfer.card(), /Locks at 10:00 AM · 15m left/);
+  assert.match(golfer.card(), /Golf starts at 10:00 AM/);
+  assert.match(golfer.card(), /closes at 10:00 AM/);
+  assert.match(golfer.card(), /15m left/);
   assert.equal((await golfer.R.register()).result, 'registered');
 });
 

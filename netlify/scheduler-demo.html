@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weekly scheduler preview — Money Game Central</title>
+  <link rel="stylesheet" href="mgc-theme.css">
+  <style>
+    body { max-width: 430px; margin: 0 auto; padding: 16px 14px 40px; }
+    h1 { font-family: var(--mgc-display), sans-serif; font-size: 28px; margin: 8px 0 4px; }
+    .lead { color: var(--mgc-muted); font-weight: 650; margin: 0 0 16px; font-size: 14px; line-height: 1.4; }
+    .btn { appearance: none; border: 0; border-radius: 14px; padding: 14px 16px; font-weight: 800; }
+    .btn-primary { background: #15803d; color: #fff; width: 100%; min-height: 52px; font-size: 16px; }
+    .btn-primary[disabled] { opacity: .55; background: #163525; color: #cfe9d6; }
+    .btn-back { margin-top: 8px; width: 100%; background: transparent; color: #cfe9d6; border: 1px solid rgba(255,255,255,.12); }
+    .panel { margin-top: 18px; }
+    .shot-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+    .shot-bar a { font-size: 12px; font-weight: 700; color: #f6d98b; text-decoration: none; padding: 6px 8px; border: 1px solid rgba(233,196,106,.25); border-radius: 999px; }
+  </style>
+  <script src="mgc-scheduler.js"></script>
+</head>
+<body>
+  <p class="lead">Fake data only. This page never reads or writes the live database.</p>
+  <div class="shot-bar">
+    <a href="?shot=admin">Admin</a>
+    <a href="?shot=picker">Time picker</a>
+    <a href="?shot=open">Golfer · open</a>
+    <a href="?shot=closed">Golfer · closed</a>
+  </div>
+  <div id="demo-root"></div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const shot = params.get('shot') || 'admin';
+    // Saturday, Dec 5, 2026. Open = 8:00 AM ET, closed = 10:00 AM ET.
+    const instants = {
+      admin: '2026-12-05T13:00:00.000Z',   // 8:00 AM ET, mid-window
+      picker: '2026-12-05T13:00:00.000Z',
+      open: '2026-12-05T13:00:00.000Z',
+      closed: '2026-12-05T15:00:00.000Z'   // 10:00 AM ET, after 9:30 start
+    };
+    window.MGC_SCHEDULER_NOW = instants[shot] || instants.admin;
+    const root = document.getElementById('demo-root');
+
+    function golferView(title) {
+      const copy = MGCScheduler.golferCopy(MGCScheduler.current());
+      root.innerHTML =
+        '<h1>REGISTER <span style="display:block;font-size:16px;color:#e9c46a;">' + title + '</span></h1>' +
+        MGCScheduler.golferStatusHtml() +
+        '<button class="btn btn-primary"' + (copy.disabled ? ' disabled' : '') + '>' + copy.button + '</button>' +
+        '<button class="btn btn-back">← Back</button>';
+    }
+
+    async function start() {
+      await MGCScheduler.init();
+      if (shot === 'open') {
+        golferView("TODAY'S GAME");
+      } else if (shot === 'closed') {
+        golferView("TODAY'S GAME");
+      } else {
+        document.querySelector('p.lead').insertAdjacentHTML('afterend', '<h1>SETTINGS <span style="display:block;font-size:16px;color:#e9c46a;">Weekly schedule</span></h1>');
+        root.innerHTML = '<div id="mgc-weekly-scheduler"></div>';
+        MGCScheduler.renderAdmin();
+        if (shot === 'picker') {
+          const btn = document.querySelector('[data-start="sat"]') || document.querySelector('[data-open="sat"]');
+          if (btn) btn.click();
+        }
+      }
+    }
+    start();
+  </script>
+</body>
+</html>

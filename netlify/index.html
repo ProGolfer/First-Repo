@@ -3515,6 +3515,7 @@
 
       <div class="dashboard-panel">
         <input type="hidden" id="reg-course" value="Cliffside Golf Club">
+        <div id="mgc-golfer-schedule"></div>
 
         <div class="form-group">
           <label>Your Name</label>
@@ -4235,21 +4236,20 @@
             <div class="admin-panel-header">
               <div>
                 <h2>Settings</h2>
-                <p>Control registration windows and manual open/close status.</p>
+                <p>Set the weekly golf days, registration open time, and golf start time. You can also open or close registration today by hand.</p>
               </div>
             </div>
 
             <div class="admin-section">
-              <div class="form-group">
+              <div id="mgc-weekly-scheduler"></div>
+              <div class="form-group" style="display:none;">
                 <label>⏰ Registration Opens At</label>
                 <input type="time" id="open-time" value="06:00">
               </div>
-              <div class="form-group">
+              <div class="form-group" style="display:none;">
                 <label>⏰ Registration Closes At</label>
                 <input type="time" id="cutoff-time" value="09:30">
               </div>
-              <button class="btn btn-primary" onclick="saveSettings()">Save Times</button>
-              <button class="btn btn-warning" id="toggle-registration-btn" onclick="toggleRegistration()">Reopen Registration</button>
               <div id="mgc-admin-registration"></div>
             </div>
           </div>
@@ -5462,6 +5462,7 @@
         };
 
         if (window.MGCRegistration) MGCRegistration.mirrorToApp();   // signed-in: show the server's open/lock time
+        if (window.MGCScheduler) await MGCScheduler.init();
 
         appState.teamMode = appState.settings.team_mode || 'auto';
         appState.numTeams = Number(appState.settings.num_teams || 4);
@@ -5476,6 +5477,7 @@
       await loadTodayLiveScoresFromDb();
       await loadAnnouncements();
       await loadActivityTimeline();
+      if (window.MGCScheduler) await MGCScheduler.init();
 
       renderHome();
       renderAnnouncements();
@@ -8304,6 +8306,22 @@ function submitCaptainNumTeams() {
 
 
 function getRegistrationWindowState() {
+  if (window.MGCScheduler) {
+    const reg = MGCScheduler.windowState();
+    return {
+      open: reg.open,
+      now: reg.now,
+      openDate: reg.openDate,
+      cutoffDate: reg.cutoffDate,
+      openTime: reg.openTime,
+      cutoffTime: reg.cutoffTime,
+      startTime: reg.startTime,
+      noGame: !!reg.noGame,
+      state: reg.state,
+      override: reg.override,
+      info: reg.info
+    };
+  }
   const openTime = appState.settings.open_time || '06:00';
   const cutoffTime = appState.settings.cutoff_time || '09:30';
   const now = new Date();
@@ -8344,7 +8362,7 @@ function getEventEngineSnapshot() {
   let stage = 'REGISTRATION_CLOSED';
   let pill = '🔒 Registration Closed';
   let title = 'Registration <span>Closed</span>';
-  let subtitle = 'Registration is closed. Admin can reopen it from Settings if needed.';
+  let subtitle = 'Registration is closed. Admin can reopen it from Settings, or return it to the automatic schedule.';
   let clock = 'Closed';
   let nextAction = 'Admin can reopen registration or begin team setup.';
 
@@ -8380,14 +8398,21 @@ function getEventEngineSnapshot() {
     stage = 'REGISTRATION_OPEN';
     pill = '🟢 Registration Open';
     title = 'Money Game <span>Registration</span>';
-    subtitle = `${approved.length} player${approved.length===1?'':'s'} registered. Registration closes at ${formatTime12(reg.cutoffTime)}.`;
+    subtitle = `${approved.length} player${approved.length===1?'':'s'} registered. Golf starts at ${formatTime12(reg.cutoffTime)}. Registration opens at ${formatTime12(reg.openTime)} / closes at ${formatTime12(reg.cutoffTime)}.`;
     clock = formatCountdown(reg.cutoffDate - reg.now);
     nextAction = 'Waiting for more players to register.';
+  } else if (reg.noGame) {
+    stage = 'NO_GAME_TODAY';
+    pill = '📅 Next Game';
+    title = 'No Game <span>Today</span>';
+    subtitle = `Golf starts at ${formatTime12(reg.cutoffTime)}. Registration opens at ${formatTime12(reg.openTime)} / closes at ${formatTime12(reg.cutoffTime)}.`;
+    clock = formatCountdown(reg.openDate - reg.now);
+    nextAction = 'Registration will open automatically at the scheduled time.';
   } else if (reg.now < reg.openDate) {
     stage = 'BEFORE_REGISTRATION';
     pill = '☀️ Before Registration';
     title = 'Money Game <span>Morning</span>';
-    subtitle = `Registration opens at ${formatTime12(reg.openTime)}. Weather, announcements, and notifications are ready.`;
+    subtitle = `Golf starts at ${formatTime12(reg.cutoffTime)}. Registration opens at ${formatTime12(reg.openTime)} / closes at ${formatTime12(reg.cutoffTime)}.`;
     clock = formatCountdown(reg.openDate - reg.now);
     nextAction = 'Registration will open automatically at the scheduled time.';
   }
@@ -8664,7 +8689,13 @@ const teamCount = getActiveTeamCount();
 
   const registerBtn = document.querySelector('#view-register .btn.btn-primary');
   if (registerBtn) {
-    if (appState.settings.registration_closed) {
+    if (window.MGCScheduler) {
+      const copy = MGCScheduler.golferCopy(regState.info || MGCScheduler.current());
+      registerBtn.disabled = copy.disabled;
+      registerBtn.textContent = copy.button;
+      registerBtn.style.opacity = copy.disabled ? '0.7' : '1';
+      if (hoursDisplay && copy.open12 && copy.close12) hoursDisplay.textContent = `${copy.open12} - ${copy.close12}`;
+    } else if (appState.settings.registration_closed) {
       registerBtn.disabled = true;
       registerBtn.textContent = 'Registration Closed';
       registerBtn.style.opacity = '0.7';
@@ -8683,6 +8714,7 @@ const teamCount = getActiveTeamCount();
     }
   }
 
+  if (window.MGCScheduler) MGCScheduler.renderGolfer();
   refreshRegistrationNamePanel();
 }
 
@@ -11386,6 +11418,14 @@ async function toggleCaptain(id, makeCaptain) {
         appState.settings.open_time = openTime;
         appState.settings.cutoff_time = cutoffTime;
 
+        if (window.MGCScheduler && !MGCScheduler.remoteWritesAllowed()) {
+          renderHome();
+          updateSettingsView();
+          if (window.MGCScheduler) MGCScheduler.renderAll();
+          alert('Saved on this device only. The live database was not changed.');
+          return;
+        }
+
         if (!appState.settingsLiveEnabled) {
           renderHome();
           updateSettingsView();
@@ -11423,6 +11463,7 @@ async function toggleCaptain(id, makeCaptain) {
     }
 
     function updateSettingsView() {
+      if (window.MGCScheduler) MGCScheduler.renderAdmin();
       const openInput = document.getElementById('open-time');
       const cutoffInput = document.getElementById('cutoff-time');
       const toggleBtn = document.getElementById('toggle-registration-btn');
@@ -11447,6 +11488,14 @@ async function toggleCaptain(id, makeCaptain) {
 
     async function toggleRegistration() {
       try {
+        if (window.MGCScheduler && !MGCScheduler.remoteWritesAllowed()) {
+          const info = MGCScheduler.current();
+          await MGCScheduler.setOverride(info.override === 'closed' ? 'automatic' : 'closed');
+          renderHome();
+          renderAdminPlayers();
+          updateSettingsView();
+          return;
+        }
         const nextState = !appState.settings.registration_closed;
         const result = await db(
           window.supabaseClient
@@ -12762,6 +12811,7 @@ async function resetDailyGameIfNeeded() {
     window.addEventListener('load', initApp);
   </script>
   <script src="mgc-accounts.js"></script>
+  <script src="mgc-scheduler.js"></script>
   <script src="mgc-registration.js"></script>
   <script src="mgc-captains.js"></script>
 <script src="mgc-nav.js"></script>

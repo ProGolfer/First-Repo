@@ -75,6 +75,30 @@
     return 'open';
   }
 
+  // Prefer the weekly schedule for what the golfer sees. Server times are the fallback
+  // until the pending server migration is applied.
+  function scheduleInfo() {
+    if (!root.MGCScheduler) return null;
+    try { return root.MGCScheduler.current(new Date(serverNow())); } catch (_) { return null; }
+  }
+  function displayTimes(s) {
+    const info = scheduleInfo();
+    const open = (info && (info.hasGame ? info.openTime : info.upcoming && info.upcoming.open)) || (s && s.open_time);
+    const start = (info && (info.hasGame ? info.startTime : info.upcoming && info.upcoming.start)) || (s && s.lock_time);
+    return { open, start, info };
+  }
+  function uiState(s) {
+    const info = scheduleInfo();
+    if (info) {
+      if (info.state === 'open') return 'open';
+      if (info.state === 'not_open') return 'not_open';
+      if (info.state === 'no_game') return 'no_game';
+      if (info.state === 'closed' && info.override === 'closed') return 'closed';
+      if (info.state === 'closed') return 'locked';
+    }
+    return liveState();
+  }
+
   // Keep the existing screens (home card, admin settings) showing the server's times for signed-in golfers.
   function mirrorToApp() {
     const s = state.status; const app = appStateRef();
@@ -118,6 +142,14 @@
 
   async function register() {
     if (state.busy) return null;
+    if (root.MGCScheduler) {
+      const scheduled = uiState(state.status);
+      if (scheduled && scheduled !== 'open') {
+        state.message = scheduled === 'no_game' ? 'There is no game scheduled today.' : 'Registration is not open.';
+        render();
+        return null;
+      }
+    }
     state.busy = true; state.message = ''; render();
     let out = null;
     try {
@@ -234,42 +266,51 @@
   function golferHtml() {
     if (!state.available || !linked() || !state.status) return '';
     const s = state.status;
-    const st = liveState();
+    const st = uiState(s);
+    const times = displayTimes(s);
     const dis = state.busy ? ' disabled' : '';
     const now = serverNow();
     const pill = (cls, text) => '<span class="mgc-pill ' + cls + '"><span class="mgc-dot"></span>' + esc(text) + '</span>';
+    const always = (times.start && times.open)
+      ? ('Golf starts at ' + esc(time12(times.start)) + '. Registration opens at ' + esc(time12(times.open)) + ' / closes at ' + esc(time12(times.start)) + '.')
+      : '';
     let tag, title, sub = '', clock = '', button = '';
     if (s.registered) {
       const approved = s.status === 'approved', declined = s.status === 'declined';
       tag = declined ? pill('red', 'Declined') : pill(approved ? '' : 'amber', approved ? 'You’re in' : 'Pending');
       title = 'Today’s game<span>' + (declined ? 'Not this time' : approved ? 'You’re in ✅' : 'On the list') + '</span>';
       sub = declined ? 'The admin declined today’s registration.' : (approved ? 'Watch for your team assignment.' : 'You’re on the list. Waiting for admin approval.');
-      if (st === 'open') clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.locks_at) - now)) + '</strong><small>until it locks at ' + esc(time12(s.lock_time)) + '</small></div>';
+      if (st === 'open') clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.locks_at) - now)) + '</strong><small>until it closes at ' + esc(time12(times.start || s.lock_time)) + '</small></div>';
       if (s.can_unregister && (st === 'open' || st === 'not_open')) button = '<button class="btn mgc-reg-out"' + dis + ' onclick="MGCRegistration.unregister()">Can’t make it</button>';
+      if (always && !sub) sub = always;
     } else if (st === 'open') {
       tag = pill('', 'Registration open');
       title = 'Today’s game<span>Spots open</span>';
-      sub = 'Locks at ' + esc(time12(s.lock_time)) + ' · ' + esc(countdown(Date.parse(s.locks_at) - now)) + ' left';
+      sub = always + ' ' + esc(countdown(Date.parse(s.locks_at) - now)) + ' left';
       clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.locks_at) - now)) + '</strong><small>left to sign up</small></div>';
       button = '<button class="btn btn-primary"' + dis + ' onclick="MGCRegistration.register()">Register to Play Today</button>';
     } else if (st === 'not_open') {
-      tag = pill('amber', 'Opens ' + time12(s.open_time));
+      tag = pill('amber', 'Opens ' + time12(times.open || s.open_time));
       title = 'Today’s game<span>Opens soon</span>';
-      sub = 'Registration opens at ' + esc(time12(s.open_time)) + ' · Opens in ' + esc(countdown(Date.parse(s.opens_at) - now)) + ' · locks at ' + esc(time12(s.lock_time));
+      sub = always + ' Opens in ' + esc(countdown(Date.parse(s.opens_at) - now));
       clock = '<div class="mgc-reg-clock"><strong>' + esc(countdown(Date.parse(s.opens_at) - now)) + '</strong><small>until registration opens</small></div>';
       button = '<button class="btn btn-primary" disabled>Register to Play Today</button>';
+    } else if (st === 'no_game') {
+      tag = pill('grey', 'No game today');
+      title = 'Next game<span>See times below</span>';
+      sub = always || 'No game is scheduled.';
     } else if (st === 'closed') {
       tag = pill('grey', 'Closed');
       title = 'Today’s game<span>Registration closed</span>';
-      sub = 'Registration is closed for today. The admin closed it early.';
+      sub = always + ' The admin closed registration today.';
     } else {
-      tag = pill('grey', 'Locked');
-      title = 'Today’s game<span>Registration locked</span>';
-      sub = 'Registration is locked. It locked at ' + esc(time12(s.lock_time)) + '.';
+      tag = pill('grey', 'Closed');
+      title = 'Today’s game<span>Registration closed</span>';
+      sub = always || ('Registration closed at ' + esc(time12(times.start || s.lock_time)) + '.');
     }
     const msg = state.message ? '<div class="mgc-reg-msg">' + esc(state.message) + '</div>' : '';
     return '<div class="mgc-reg" id="mgc-register-card" data-state="' + esc(s.registered ? 'registered' : st) + '">' +
-      '<div class="mgc-reg-top">' + tag + '<span class="mgc-reg-date">⛳ Cliffside · ' + esc(time12(s.open_time)) + '–' + esc(time12(s.lock_time)) + ' ET</span></div>' +
+      '<div class="mgc-reg-top">' + tag + '<span class="mgc-reg-date">⛳ Cliffside · Golf starts ' + esc(time12(times.start || s.lock_time)) + ' ET</span></div>' +
       '<div class="mgc-reg-body"><div><div class="mgc-reg-title">' + title + '</div><div class="mgc-reg-sub">' + sub + '</div>' + clock + '</div>' +
       '<div>' + button + '</div></div>' + msg + '</div>';
   }

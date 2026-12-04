@@ -3,5 +3,5 @@ publish = "netlify"
 
 [[redirects]]
 from = "/*"
-to = "/netlify/index.html"
+to = "/index.html"
 status = 200

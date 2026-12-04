@@ -45,9 +45,9 @@ test('polish: register card shows a status pill and big button in each state', (
   set({ opens_at: iso(-3600e3), locks_at: iso(88 * 60e3), registered: true, status: 'approved', can_unregister: true });
   assert.match(H(), /You’re in ✅/); assert.match(H(), /mgc-reg-out[^>]*>Can’t make it/);
   set({ opens_at: iso(-5 * 3600e3), locks_at: iso(-60e3) });
-  assert.match(H(), /mgc-pill grey[^>]*>.*Locked/); assert.doesNotMatch(H(), /<button/);
+  assert.match(H(), /mgc-pill grey[^>]*>.*Closed/); assert.doesNotMatch(H(), /<button/);
   set({ opens_at: iso(-3600e3), locks_at: iso(3600e3), force_closed: true });
-  assert.match(H(), /data-state="closed"/); assert.match(H(), /The admin closed it early/);
+  assert.match(H(), /data-state="closed"/); assert.match(H(), /The admin closed registration today/);
 });
 
 test('polish: captain card — crown badge, big team name, teammates from today\'s roster; no scorekeeping claims', () => {
