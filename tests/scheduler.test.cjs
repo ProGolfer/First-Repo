@@ -44,12 +44,24 @@ const FRI_8AM = '2026-12-04T13:00:00.000Z';
 const DST_SUN_8AM = '2027-03-14T12:00:00.000Z'; // Sunday, no game by default
 const DST_SAT_8AM = '2027-03-13T13:00:00.000Z'; // still EST, Saturday 8 AM ET
 
-test('default is Saturday 6:00 open and 9:30 start/close; other days off', () => {
+test('default (all_week) is 6:00 open and 9:30 start every day, one card', () => {
   const S = loadScheduler();
+  assert.equal(S.DEFAULT_SCHEDULE_MODE, 'all_week');
   const d = S.defaultSchedule();
+  for (const k of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
+    assert.equal(d.days[k].enabled, true, k);
+    assert.equal(d.days[k].open, '06:00');
+    assert.equal(d.days[k].start, '09:30');
+  }
+  assert.equal(d.cards.length, 1);
+  assert.equal(d.cards[0].days.join(','), 'mon,tue,wed,thu,fri,sat,sun');
+  assert.equal(S.formatRepeat(d.cards[0].days), 'Every day');
+});
+
+test('saturday seed switch still yields Saturday only', () => {
+  const S = loadScheduler();
+  const d = S.defaultSchedule('saturday');
   assert.equal(d.days.sat.enabled, true);
-  assert.equal(d.days.sat.open, '06:00');
-  assert.equal(d.days.sat.start, '09:30');
   for (const k of ['mon', 'tue', 'wed', 'thu', 'fri', 'sun']) {
     assert.equal(d.days[k].enabled, false);
   }
@@ -97,9 +109,9 @@ test('Saturday after start stays closed', () => {
   assert.equal(S.current().state, 'closed');
 });
 
-test('Friday uses Saturday as the next game and golfers still see those times', () => {
+test('with a Saturday-only schedule, Friday uses Saturday as the next game', () => {
   const S = loadScheduler({ now: FRI_8AM });
-  const info = S.current();
+  const info = S.stateAt(S.defaultSchedule('saturday'), FRI_8AM);
   assert.equal(info.state, 'no_game');
   assert.equal(info.hasGame, false);
   assert.equal(info.upcoming.weekday, 'sat');
@@ -115,6 +127,7 @@ test('Friday uses Saturday as the next game and golfers still see those times', 
 
 test('manual open today beats a closed or no-game schedule; automatic clears it', async () => {
   const S = loadScheduler({ now: FRI_8AM });
+  await S.save(S.defaultSchedule('saturday'));
   await S.setOverride('open');
   assert.equal(S.current().override, 'open');
   assert.equal(S.current().state, 'open');
@@ -176,9 +189,9 @@ test('DST-safe: Saturday 8:00 AM ET is 13:00Z in March 13 2027 (EST) and window 
   assert.equal(info.startsAt.toISOString(), '2027-03-13T14:30:00.000Z');
 });
 
-test('DST-safe: 8:00 AM Eastern on Sunday Mar 14 2027 (EDT, UTC-4) is no game, next is Saturday', () => {
+test('DST-safe: 8:00 AM Eastern on Sunday Mar 14 2027 (EDT, UTC-4) is no game when only Saturday is on', () => {
   const S = loadScheduler({ now: DST_SUN_8AM });
-  const info = S.current();
+  const info = S.stateAt(S.defaultSchedule('saturday'), DST_SUN_8AM);
   assert.equal(ymdCheck(S, DST_SUN_8AM), '2027-03-14');
   assert.equal(info.weekday, 'sun');
   assert.equal(info.state, 'no_game');
@@ -212,7 +225,7 @@ test('admin HTML is a simple alarm list: big start time, days, open time, on/off
   const html = document.getElementById('mgc-weekly-scheduler').innerHTML;
   assert.match(html, /mgc-alarm/);
   assert.match(html, /9:30 AM/);
-  assert.match(html, /Saturday/);
+  assert.match(html, /Every day/);
   assert.match(html, /Registration opens 6:00 AM/);
   assert.match(html, /data-toggle="c1"/);
   assert.match(html, /data-act="add"/);
@@ -430,6 +443,58 @@ test('edit HTML has all 7 day circles, none disabled, and they are in the data m
   assert.match(html, /data-day="mon" aria-label="Monday" aria-pressed="false"/);
   assert.match(html, /data-day="sat" aria-label="Saturday" aria-pressed="true"/);
   assert.match(html, /data-day="sun" aria-label="Sunday" aria-pressed="false"/);
+});
+
+
+test('remote writes stay off unless the live hostname or an explicit flag is set', () => {
+  const off = loadScheduler();
+  assert.equal(off.remoteWritesAllowed(), false);
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../netlify/mgc-scheduler.js'), 'utf8');
+  // Production host is an exact match so a preview alias cannot turn writes on.
+  assert.match(src, /host === 'golf-money-game-live\.netlify\.app'/);
+  assert.match(src, /save_weekly_schedule/);
+});
+
+test('a live save without an admin is refused and does not upsert settings', async () => {
+  const writes = [];
+  const rpcs = [];
+  const supabase = {
+    rpc(name, args) { rpcs.push({ name, args }); return Promise.resolve({ error: { message: 'not_admin' } }); },
+    from(table) {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        limit() { return Promise.resolve({ data: [], error: null }); },
+        upsert(rows) { writes.push({ table, rows }); return Promise.resolve({ error: null }); }
+      };
+    }
+  };
+  const S = loadScheduler({ now: SAT_8AM, supabase });
+  // Flag on, no isAdminDevice in this context.
+  const ctxFlag = loadScheduler; // keep lint quiet
+  const vm = require('vm'); // already used above via loadScheduler internals
+  // Re-load with the flag forced on.
+  const fs = require('fs');
+  const path = require('path');
+  const store = {};
+  const src = fs.readFileSync(path.join(__dirname, '../netlify/mgc-scheduler.js'), 'utf8');
+  const localStorage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: k => { delete store[k]; }
+  };
+  const ctx = {
+    Date, Intl, URL, URLSearchParams, console, localStorage,
+    MGC_SCHEDULER_REMOTE_WRITES: true,
+    supabaseClient: supabase,
+    document: undefined, window: undefined, requestAnimationFrame: fn => fn()
+  };
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.runInNewContext(src, ctx, { filename: 'mgc-scheduler.js' });
+  const T = ctx.MGCScheduler;
+  await assert.rejects(() => T.save(T.defaultSchedule()), /Only an admin/);
+  assert.equal(writes.length, 0);
+  assert.equal(rpcs.length, 0);
 });
 
 test('PROTECTED scoring file was not touched by this branch', () => {

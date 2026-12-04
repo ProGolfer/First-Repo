@@ -4,16 +4,17 @@
  * open time, and the golf start time (which is also when registration
  * auto-closes). Times are America/New_York and DST-safe.
  *
- * Default: one Saturday card, registration 6:00 AM, golf start / close 9:30 AM ET.
- * Any day of the week can be turned on, alone or together, and each day can
- * have its own open and start times. Nothing changes until an admin edits.
+ * Built-in default (DEFAULT_SCHEDULE_MODE): all seven days, registration
+ * 6:00 AM, golf start / close 9:30 AM ET (one card, every day on). Flip the
+ * mode to 'saturday' for the earlier Saturday-only seed. An admin can edit
+ * any day after that.
  *
  * Storage: settings row key=weekly_schedule, JSON in the existing `value`
  * text column (the current production app only reads key=app, so it ignores
- * this row). Remote writes are OFF on this branch so a Netlify preview
- * cannot save a test schedule to production. This device uses localStorage
- * instead. Flip root.MGC_SCHEDULER_REMOTE_WRITES = true only after Gabe
- * approves a production deploy.
+ * this row). Remote writes are ON only on the live production hostname
+ * (golf-money-game-live.netlify.app) or when MGC_SCHEDULER_REMOTE_WRITES is
+ * explicitly true. Preview aliases and the demo page never write. Live saves
+ * go through the admin-only save_weekly_schedule RPC.
  *
  * Porting onto feature/l1-lockdown later will need an admin RPC to save
  * this settings row, because L1 revokes direct settings writes.
@@ -45,13 +46,21 @@
   ];
   const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-  function defaultCard() {
-    return { id: 'c1', start: '09:30', open: '06:00', days: ['sat'], enabled: true };
+  // Seed switch for the built-in default when no schedule has been saved.
+  // 'all_week'  — every day 06:00–09:30 (recommended for production).
+  // 'saturday'  — Saturday only 06:00–09:30 (the earlier default).
+  const DEFAULT_SCHEDULE_MODE = 'all_week';
+
+  function defaultCard(mode) {
+    const m = mode || DEFAULT_SCHEDULE_MODE;
+    const days = (m === 'saturday') ? ['sat'] : DAY_ORDER.slice();
+    return { id: 'c1', start: '09:30', open: '06:00', days: days, enabled: true };
   }
-  function defaultSchedule() {
+  function defaultSchedule(mode) {
+    const m = mode || DEFAULT_SCHEDULE_MODE;
     const days = {};
-    DAYS.forEach(d => { days[d.key] = defaultDay(d.key === 'sat'); });
-    return { version: 1, days, cards: [defaultCard()], override: null };
+    DAYS.forEach(d => { days[d.key] = defaultDay(m !== 'saturday' || d.key === 'sat'); });
+    return { version: 1, days, cards: [defaultCard(m)], override: null };
   }
 
   function normalizeCard(raw, fallbackId) {
@@ -101,6 +110,7 @@
   function formatRepeat(dayKeys) {
     const keys = DAY_ORDER.filter(k => (dayKeys || []).indexOf(k) !== -1);
     if (!keys.length) return 'No days';
+    if (keys.length === 7) return 'Every day';
     if (keys.length === 1) return KEY_TO_LABEL[keys[0]];
     const short = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
     return keys.map(k => short[k]).join(', ');
@@ -324,8 +334,22 @@
   // ---- storage (never writes to production unless the go-live flag is set) ----
   const mem = { schedule: defaultSchedule(), loaded: false, edit: null };
 
+  function isProductionHost() {
+    try {
+      const host = (root.location && root.location.hostname) || '';
+      return host === 'golf-money-game-live.netlify.app';
+    } catch (_) { return false; }
+  }
   function remoteWritesAllowed() {
-    return root.MGC_SCHEDULER_REMOTE_WRITES === true;
+    if (root.MGC_SCHEDULER_REMOTE_WRITES === false) return false;
+    if (root.MGC_SCHEDULER_REMOTE_WRITES === true) return true;
+    return isProductionHost();
+  }
+  function isAdminClient() {
+    try {
+      if (typeof root.isAdminDevice === 'function') return !!root.isAdminDevice();
+    } catch (_) {}
+    return false;
   }
   function client() { return root.supabaseClient || null; }
 
@@ -340,17 +364,24 @@
     try { if (root.localStorage) root.localStorage.setItem(LOCAL_KEY, JSON.stringify(schedule)); } catch (_) {}
   }
 
+  async function loadRemote() {
+    if (!client() || !client().from) return null;
+    try {
+      const res = await client().from('settings').select('key,value').eq('key', SETTINGS_KEY).limit(1);
+      const row = res && res.data && res.data[0];
+      if (row && row.value) return normalize(JSON.parse(row.value));
+    } catch (_) {}
+    return null;
+  }
   async function load() {
-    let got = readLocal();
-    if (!got && client() && client().from) {
-      try {
-        const res = await client().from('settings').select('key,value').eq('key', SETTINGS_KEY).limit(1);
-        const row = res && res.data && res.data[0];
-        if (row && row.value) got = normalize(JSON.parse(row.value));
-      } catch (_) {}
-    }
+    let got = null;
+    // On the live site, the shared settings row is the source of truth.
+    if (remoteWritesAllowed()) got = await loadRemote();
+    if (!got) got = readLocal();
+    if (!got && !remoteWritesAllowed()) got = await loadRemote();
     mem.schedule = got || defaultSchedule();
     mem.loaded = true;
+    if (got) writeLocal(got);
     return mem.schedule;
   }
 
@@ -378,15 +409,22 @@
     mem.schedule = next;
     writeLocal(next);
     const allowRemote = remoteWritesAllowed() || (options && options.forceRemote);
-    if (allowRemote && client() && client().from) {
-      const { error } = await client().from('settings').upsert(
-        [{ key: SETTINGS_KEY, value: JSON.stringify(next), updated_at: new Date().toISOString() }],
-        { onConflict: 'key' }
-      );
-      if (error) throw error;
+    if (allowRemote) {
+      if (!isAdminClient() && !(options && options.forceRemote)) {
+        const err = new Error('Only an admin can save the live schedule.');
+        err.code = 'not_admin';
+        throw err;
+      }
+      if (!client() || typeof client().rpc !== 'function') {
+        const err = new Error('Cannot save the live schedule (missing connection).');
+        err.code = 'no_client';
+        throw err;
+      }
+      const res = await client().rpc('save_weekly_schedule', { p_schedule: next });
+      if (res && res.error) throw res.error;
     }
     renderAll();
-    return { saved: 'local', remote: !!allowRemote, schedule: next };
+    return { saved: allowRemote ? 'remote' : 'local', remote: !!allowRemote, schedule: next };
   }
 
   function current(now) { return stateAt(mem.schedule, now || nowFn()); }
@@ -787,13 +825,13 @@
 
   const api = {
     TZ, DAYS, SETTINGS_KEY, LOCAL_KEY,
-    defaultSchedule, normalize, validHhmm, time12, formatRepeat, golferLine,
+    DEFAULT_SCHEDULE_MODE, defaultSchedule, defaultCard, normalize, validHhmm, time12, formatRepeat, golferLine,
     daysFromCards, cardsFromDays,
     ymdInEt, weekdayKey, instantAtEt, stateAt, nextGame, golferCopy,
     load, save, setOverride, current, windowState, init,
     renderAdmin, renderGolfer, renderAll, openPicker, closePicker,
     hhmmToParts, partsToHhmm,
-    remoteWritesAllowed, adminHtml, golferStatusHtml,
+    remoteWritesAllowed, isProductionHost, isAdminClient, adminHtml, golferStatusHtml,
     _mem: mem
   };
   root.MGCScheduler = api;

@@ -1,15 +1,15 @@
 'use strict';
 // Weekly schedule — isolated PGlite only, fake golfers. Does not touch production.
-// Applies supabase/pending/20261204120000_weekly_schedule_server.sql in this
-// throwaway database. That file is not in supabase/migrations, so the rest of
-// the suite still runs against the live Phase 3 functions unless a test opts in.
+// Applies the weekly schedule migration in this throwaway database (the file
+// now lives in supabase/migrations on the release branch, but is not applied
+// on production until Gabe approves go-live).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('path');
 const pg = require('./helpers/pg.cjs');
 
-const PENDING = path.join(__dirname, '../supabase/pending/20261204120000_weekly_schedule_server.sql');
+const PENDING = path.join(__dirname, '../supabase/migrations/20261204120000_weekly_schedule_server.sql');
 
 async function setNow(db, iso) {
   await db.exec(`create or replace function public._mgc_now() returns timestamptz language sql stable as $$ select '${iso}'::timestamptz $$`);
@@ -78,7 +78,9 @@ test('isolated pending migration applies on a throwaway database', async () => {
   const { db } = await setup();
   const row = (await db.query(`select public._weekly_schedule() as s`)).rows[0].s;
   assert.equal(row.days.sat.enabled, true);
-  assert.equal(row.days.fri.enabled, false);
+  assert.equal(row.days.fri.enabled, true);
+  assert.equal(row.days.mon.enabled, true);
+  assert.equal(row.days.sun.enabled, true);
   assert.equal(row.days.sat.open, '06:00');
   assert.equal(row.days.sat.start, '09:30');
 });
@@ -118,11 +120,21 @@ test('Saturday: registration is rejected at the golf start time and after, with 
   assert.equal(await rosterCount(db), 0);
 });
 
-test('disabled weekdays reject registration (Friday default is no game)', async () => {
+test('all-week default keeps Friday open at 8:00 AM, matching today\'s live window', async () => {
   const { db } = await setup();
   const g = await golfer(db, 'c@example.test', 'Fake Charlie');
   await setNow(db, FRI_MID);
   assert.equal((await state(db)).d, '2026-12-04');
+  assert.equal((await state(db)).s, 'open');
+  const out = await pg.rpc(db, g, 'register_for_today', []);
+  assert.equal(out.result, 'registered');
+});
+
+test('a Saturday-only saved schedule still rejects Friday registration', async () => {
+  const { db } = await setup();
+  await putSchedule(db, defaultSchedule()); // helper is Saturday-only
+  const g = await golfer(db, 'c2@example.test', 'Fake Charlie Two');
+  await setNow(db, FRI_MID);
   assert.equal((await state(db)).s, 'no_game');
   assert.match(await registerErr(db, g), /registration_no_game/);
   assert.equal(await rosterCount(db), 0);
@@ -223,8 +235,9 @@ test('DST-safe: Saturday Mar 13 2027 (EST) is open at 8:00 AM ET and locked at 9
   assert.match(await registerErr(db, g), /registration_locked/);
 });
 
-test('DST-safe: Sunday Mar 14 2027 (EDT) is no game at 8:00 AM Eastern', async () => {
+test('DST-safe: Sunday Mar 14 2027 (EDT) is no game at 8:00 AM Eastern when only Saturday is on', async () => {
   const { db } = await setup();
+  await putSchedule(db, defaultSchedule());
   const g = await golfer(db, 'h@example.test', 'Fake Hotel');
   await setNow(db, DST_SUN_MID);
   assert.equal((await state(db)).d, '2027-03-14');
@@ -300,3 +313,46 @@ test('register_for_today works on every day when all 7 are enabled together', as
   }
 });
 
+
+test('release smoke: default all-week seed lets a golfer register on each of the 7 days', async () => {
+  const { db } = await setup();
+  const g = await golfer(db, 'smoke@example.test', 'Fake Smoke');
+  // No putSchedule — the migration default must already be all 7 days 06:00–09:30.
+  for (const key of ALL_DAYS) {
+    await db.query('delete from public.players');
+    await setNow(db, DAY_8AM_Z[key]);
+    const st = await state(db);
+    assert.equal(st.d, DAY_YMD[key], key);
+    assert.equal(st.s, 'open', key + ' default window is open at 8:00 AM');
+    const out = await pg.rpc(db, g, 'register_for_today', []);
+    assert.equal(out.result, 'registered', key);
+  }
+});
+
+test('release smoke: save_weekly_schedule is admin-only and writes the weekly_schedule settings key', async () => {
+  const { db, admin } = await setup();
+  const g = await golfer(db, 'notadmin@example.test', 'Fake Not Admin');
+  const sched = {
+    version: 1,
+    days: {
+      mon: { enabled: true, open: '06:00', start: '08:00' },
+      tue: { enabled: true, open: '06:00', start: '08:00' },
+      wed: { enabled: true, open: '06:00', start: '08:00' },
+      thu: { enabled: true, open: '06:00', start: '08:00' },
+      fri: { enabled: true, open: '06:00', start: '08:00' },
+      sat: { enabled: true, open: '06:00', start: '09:30' },
+      sun: { enabled: true, open: '07:00', start: '10:00' }
+    },
+    override: null
+  };
+  const err = await pg.rpcErr(db, g, 'save_weekly_schedule', [sched]);
+  assert.match(String(err), /not_admin/);
+  const ok = await pg.rpc(db, admin, 'save_weekly_schedule', [sched]);
+  assert.equal(ok.saved, 'remote');
+  assert.equal(ok.key, 'weekly_schedule');
+  const row = (await db.query(`select value from public.settings where key = 'weekly_schedule'`)).rows[0];
+  assert.ok(row && row.value);
+  const parsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
+  assert.equal(parsed.days.wed.start, '08:00');
+  assert.equal(parsed.days.sun.open, '07:00');
+});

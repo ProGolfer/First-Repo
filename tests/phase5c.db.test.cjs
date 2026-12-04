@@ -4,6 +4,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pg = require('./helpers/pg.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const PHASE5C = path.join(__dirname, '../supabase/pending/20261130173000_phase5c_targeted_notifications.sql');
+
 
 const MID = '2026-11-28T13:00:00Z';   // Sat Nov 28, 8:00 AM ET
 async function setNow(db, iso) {
@@ -22,6 +26,7 @@ async function setup() {
   const owner = await golfer(db, 'owner@example.test', 'Fake Owner');
   await db.query(`update public.golfer_accounts set is_admin = true where auth_user_id = $1`, [owner.id]);
   await pg.applyMigrations(db);
+  await db.exec(fs.readFileSync(PHASE5C, 'utf8'));
   await setNow(db, MID);
   const g = {};
   for (const n of ['Fake Alpha', 'Fake Bravo', 'Fake Charlie', 'Fake Delta', 'Fake Echo', 'Fake Foxtrot']) {

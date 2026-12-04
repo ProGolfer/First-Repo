@@ -1,22 +1,20 @@
--- PENDING — apply only in an isolated test database until Gabe approves production.
 -- Weekly schedule for registration windows.
+-- Apply on production only after Gabe approves go-live. Undo file:
+-- supabase/pending/UNDO_weekly_schedule_server.sql
 --
--- Storage already works without this file: settings key=weekly_schedule, JSON in
--- the existing `value` text column. The current production app only reads key=app.
+-- Storage: settings key=weekly_schedule, JSON in the existing `value` text column.
+-- The current production app only reads key=app, so this new row is ignored until
+-- the new app is published. A per-date row in registration_windows still wins.
+-- A JSON override (override.date + override.mode open|closed) beats the weekly
+-- template for that Eastern date.
 --
--- This migration teaches the existing Phase 3 functions to honor the weekly
--- schedule, so the server (not just the phone) opens and closes registration
--- automatically. Default: Saturday 06:00–09:30 America/New_York, other days
--- have no game. A per-date row in registration_windows still wins. A manual
--- override stored in the JSON (override.date + override.mode open|closed)
--- beats the weekly template for that Eastern date.
---
--- Behavior change when applied: a date with no registration_windows row is
--- currently treated as 06:00–09:30 every day. After this, Monday–Friday and
--- Sunday default to no game unless the admin turns that day on.
+-- Default seed (see the all_week switch in _weekly_schedule below):
+--   all_week = true  → every day 06:00–09:30, matching today's live server window
+--   all_week = false → Saturday only 06:00–09:30 (the earlier default)
 --
 -- The return type of _registration_window(date) is unchanged so this can be
 -- applied with CREATE OR REPLACE (no DROP, no CASCADE).
+-- This file does not change settings RLS and does not include L1 security work.
 
 create or replace function public._weekly_schedule()
 returns jsonb
@@ -25,28 +23,33 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
+  with seed as (
+    -- SEED SWITCH: true = all 7 days 06:00–09:30 (recommended).
+    -- Set to false for the earlier Saturday-only default.
+    select true as all_week
+  )
   select case
            when s.value is not null and length(trim(s.value)) > 0 then s.value::jsonb
            else jsonb_build_object(
              'version', 1,
              'days', jsonb_build_object(
-               'mon', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30'),
-               'tue', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30'),
-               'wed', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30'),
-               'thu', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30'),
-               'fri', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30'),
-               'sat', jsonb_build_object('enabled', true,  'open', '06:00', 'start', '09:30'),
-               'sun', jsonb_build_object('enabled', false, 'open', '06:00', 'start', '09:30')
+               'mon', jsonb_build_object('enabled', seed.all_week, 'open', '06:00', 'start', '09:30'),
+               'tue', jsonb_build_object('enabled', seed.all_week, 'open', '06:00', 'start', '09:30'),
+               'wed', jsonb_build_object('enabled', seed.all_week, 'open', '06:00', 'start', '09:30'),
+               'thu', jsonb_build_object('enabled', seed.all_week, 'open', '06:00', 'start', '09:30'),
+               'fri', jsonb_build_object('enabled', seed.all_week, 'open', '06:00', 'start', '09:30'),
+               'sat', jsonb_build_object('enabled', true,          'open', '06:00', 'start', '09:30'),
+               'sun', jsonb_build_object('enabled', seed.all_week, 'open', '06:00', 'start', '09:30')
              ),
              'override', null
            )
          end
-  from (select 1) one
+  from seed
   left join public.settings s on s.key = 'weekly_schedule'
 $$;
 
 -- Same return type as Phase 3. Times come from a per-date row when present,
--- otherwise from the weekly template (Saturday default 06:00–09:30).
+-- otherwise from the weekly template (default 06:00–09:30, all 7 days unless the seed switch is flipped).
 create or replace function public._registration_window(p_golf_date date)
 returns table (
   golf_date date, open_time time, lock_time time, force_closed boolean,
@@ -188,3 +191,32 @@ begin
   return jsonb_build_object('result', 'registered', 'status', 'approved', 'name', lp_row.name);
 end;
 $$;
+
+-- Admin-only save of the weekly schedule. Does not change the open settings RLS
+-- policy (security development is paused). Call this RPC instead of upserting
+-- the settings row from the browser.
+create or replace function public.save_weekly_schedule(p_schedule jsonb)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public._require_signed_in();
+  if not public.is_golfer_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  if p_schedule is null or jsonb_typeof(p_schedule) <> 'object' then
+    raise exception 'invalid_schedule' using errcode = 'P0001';
+  end if;
+  insert into public.settings (key, value, updated_at)
+  values ('weekly_schedule', p_schedule::text, now())
+  on conflict (key) do update
+    set value = excluded.value, updated_at = now();
+  return jsonb_build_object('saved', 'remote', 'key', 'weekly_schedule');
+end;
+$$;
+
+revoke all on function public.save_weekly_schedule(jsonb) from public, anon, authenticated;
+grant execute on function public.save_weekly_schedule(jsonb) to authenticated;

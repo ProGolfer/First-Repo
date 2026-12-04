@@ -7,7 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const pg = require('./helpers/pg.cjs');
 
-const FILE = path.join(__dirname, '../supabase/migrations/20261202120000_claim_autolink.sql');
+const FILE = path.join(__dirname, '../supabase/pending/20261202120000_claim_autolink.sql');
 async function setup() {
   const db = await pg.newDb();
   await pg.applyMigrations(db);                         // live shape, including admin-approval claims
