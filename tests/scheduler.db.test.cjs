@@ -231,3 +231,72 @@ test('DST-safe: Sunday Mar 14 2027 (EDT) is no game at 8:00 AM Eastern', async (
   assert.equal((await state(db)).s, 'no_game');
   assert.match(await registerErr(db, g), /registration_no_game/);
 });
+
+const ALL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+// 8:00 AM ET (13:00Z) for the week of Nov 30–Dec 6 2026.
+const DAY_8AM_Z = {
+  mon: '2026-11-30T13:00:00Z',
+  tue: '2026-12-01T13:00:00Z',
+  wed: '2026-12-02T13:00:00Z',
+  thu: '2026-12-03T13:00:00Z',
+  fri: '2026-12-04T13:00:00Z',
+  sat: '2026-12-05T13:00:00Z',
+  sun: '2026-12-06T13:00:00Z'
+};
+const DAY_YMD = {
+  mon: '2026-11-30', tue: '2026-12-01', wed: '2026-12-02',
+  thu: '2026-12-03', fri: '2026-12-04', sat: '2026-12-05', sun: '2026-12-06'
+};
+
+function scheduleOnly(key, times = { open: '06:00', start: '09:30' }) {
+  const sched = defaultSchedule();
+  ALL_DAYS.forEach(k => { sched.days[k] = { enabled: k === key, open: times.open, start: times.start }; });
+  return sched;
+}
+
+test('register_for_today works for each of the 7 days when that day is enabled', async () => {
+  const { db } = await setup();
+  const g = await golfer(db, 'seven@example.test', 'Fake Seven');
+  for (const key of ALL_DAYS) {
+    await db.query('delete from public.players');
+    await putSchedule(db, scheduleOnly(key, { open: '06:00', start: '09:30' }));
+    await setNow(db, DAY_8AM_Z[key]);
+    const st = await state(db);
+    assert.equal(st.d, DAY_YMD[key], key + ' date');
+    assert.equal(st.s, 'open', key + ' should be open at 8:00 AM');
+    const out = await pg.rpc(db, g, 'register_for_today', []);
+    assert.equal(out.result, 'registered', key);
+    assert.equal(await rosterCount(db), 1, key);
+  }
+});
+
+test('register_for_today works on every day when all 7 are enabled together', async () => {
+  const { db } = await setup();
+  const sched = defaultSchedule();
+  ALL_DAYS.forEach(k => {
+    sched.days[k] = {
+      enabled: true,
+      open: k === 'sun' ? '07:00' : '06:00',
+      start: k === 'sun' ? '10:00' : (k === 'sat' ? '09:30' : '08:00')
+    };
+  });
+  await putSchedule(db, sched);
+  const g = await golfer(db, 'week@example.test', 'Fake Week');
+  // Mid-window instants: weekdays 7:00 AM ET (12:00Z) inside 06:00–08:00;
+  // Sat/Sun 8:00 AM ET (13:00Z) inside 06:00–09:30 / 07:00–10:00.
+  const mid = {
+    mon: '2026-11-30T12:00:00Z', tue: '2026-12-01T12:00:00Z', wed: '2026-12-02T12:00:00Z',
+    thu: '2026-12-03T12:00:00Z', fri: '2026-12-04T12:00:00Z',
+    sat: '2026-12-05T13:00:00Z', sun: '2026-12-06T13:00:00Z'
+  };
+  for (const key of ALL_DAYS) {
+    await db.query('delete from public.players');
+    await setNow(db, mid[key]);
+    const st = await state(db);
+    assert.equal(st.d, DAY_YMD[key], key);
+    assert.equal(st.s, 'open', key + ' open mid-window with the all-week schedule');
+    const out = await pg.rpc(db, g, 'register_for_today', []);
+    assert.equal(out.result, 'registered', key);
+  }
+});
+

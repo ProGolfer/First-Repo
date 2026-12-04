@@ -12,9 +12,12 @@
     .btn { appearance: none; border: 0; border-radius: 14px; padding: 14px 16px; font-weight: 800; }
     .btn-primary { background: #15803d; color: #fff; width: 100%; min-height: 52px; font-size: 16px; margin-top: 10px; }
     .btn-primary[disabled] { opacity: .55; background: #163525; color: #cfe9d6; }
-    .pretend { margin-top: 28px; text-align: center; }
-    .pretend button { border: 0; background: transparent; color: #6b7c74; font-size: 12px; font-weight: 650; min-height: 36px; }
-    .pretend button[aria-pressed="true"] { color: #93a69b; }
+    .pretend { margin-top: 32px; text-align: center; color: #6b7c74; }
+    .pretend-label { font-size: 11px; font-weight: 650; letter-spacing: .02em; margin-bottom: 8px; }
+    .pretend-days { display: flex; justify-content: center; gap: 6px; margin: 0 0 8px; }
+    .pretend-days button { width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: 50%; border: 0; background: transparent; color: #6b7c74; font-size: 12px; font-weight: 800; padding: 0; touch-action: manipulation; }
+    .pretend-days button[aria-pressed="true"] { background: #24302b; color: #cfe9d6; }
+    .pretend-time { border: 0; background: transparent; color: #6b7c74; font-size: 12px; font-weight: 650; min-height: 32px; text-align: center; }
   </style>
   <script src="mgc-scheduler.js"></script>
 </head>
@@ -25,9 +28,30 @@
   <div id="mgc-golfer-schedule"></div>
   <button class="btn btn-primary" id="golfer-register-btn">Register for Today's Game</button>
   <div class="pretend">
-    <button type="button" id="pretend-sat" aria-pressed="false">Pretend it's Saturday 7 AM</button>
+    <div class="pretend-label">Pretend it's</div>
+    <div class="pretend-days" id="pretend-days">
+      <button type="button" data-pretend-day="sun" aria-label="Sunday" aria-pressed="false">S</button>
+      <button type="button" data-pretend-day="mon" aria-label="Monday" aria-pressed="false">M</button>
+      <button type="button" data-pretend-day="tue" aria-label="Tuesday" aria-pressed="false">T</button>
+      <button type="button" data-pretend-day="wed" aria-label="Wednesday" aria-pressed="false">W</button>
+      <button type="button" data-pretend-day="thu" aria-label="Thursday" aria-pressed="false">T</button>
+      <button type="button" data-pretend-day="fri" aria-label="Friday" aria-pressed="false">F</button>
+      <button type="button" data-pretend-day="sat" aria-label="Saturday" aria-pressed="false">S</button>
+    </div>
+    <select id="pretend-time" class="pretend-time" aria-label="Pretend time">
+      <option value="05:30">5:30 AM</option>
+      <option value="07:00" selected>7:00 AM</option>
+      <option value="10:00">10:00 AM</option>
+    </select>
   </div>
   <script>
+    // Fixed week so each weekday has a known Eastern date (EST, Dec 2026).
+    const PRETEND_DATES = {
+      sun: '2026-12-06', mon: '2026-12-07', tue: '2026-12-08',
+      wed: '2026-12-09', thu: '2026-12-10', fri: '2026-12-11', sat: '2026-12-12'
+    };
+    let pretendDay = null;
+
     function paintGolfer() {
       const copy = MGCScheduler.golferCopy(MGCScheduler.current());
       const mount = document.getElementById('mgc-golfer-schedule');
@@ -35,28 +59,52 @@
       const btn = document.getElementById('golfer-register-btn');
       if (btn) { btn.disabled = copy.disabled; btn.textContent = copy.button; }
     }
+    function paintPretend() {
+      document.querySelectorAll('#pretend-days [data-pretend-day]').forEach(btn => {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-pretend-day') === pretendDay ? 'true' : 'false');
+      });
+    }
+    function applyPretend() {
+      const time = document.getElementById('pretend-time').value || '07:00';
+      if (pretendDay && PRETEND_DATES[pretendDay]) {
+        window.MGC_SCHEDULER_NOW = MGCScheduler.instantAtEt(PRETEND_DATES[pretendDay], time).toISOString();
+      } else {
+        window.MGC_SCHEDULER_NOW = undefined;
+      }
+      paintPretend();
+      MGCScheduler.renderAll();
+      paintGolfer();
+    }
     async function start() {
       await MGCScheduler.init();
       const orig = MGCScheduler.renderAll;
       MGCScheduler.renderAll = function () { orig(); paintGolfer(); };
       paintGolfer();
-      if (/[?&]pretend=1/.test(location.search)) {
-        window.MGC_SCHEDULER_NOW = MGCScheduler.instantAtEt('2026-12-05', '07:00').toISOString();
-        const pret = document.getElementById('pretend-sat');
-        if (pret) pret.setAttribute('aria-pressed', 'true');
-        MGCScheduler.renderAll();
-        paintGolfer();
+      const params = new URLSearchParams(location.search);
+      const pret = params.get('pretend');
+      if (pret) {
+        // ?pretend=1 keeps the old Saturday 7 AM shortcut; ?pretend=fri or fri,07:00 works too.
+        if (pret === '1') { pretendDay = 'sat'; document.getElementById('pretend-time').value = '07:00'; }
+        else {
+          const [day, time] = pret.split(',');
+          if (PRETEND_DATES[day]) pretendDay = day;
+          if (time && /^\d{2}:\d{2}$/.test(time)) document.getElementById('pretend-time').value = time;
+        }
+        applyPretend();
       }
       if (/[?&]edit=1/.test(location.search)) {
         const card = document.querySelector('[data-edit]');
         if (card) card.click();
       }
-      const pret = document.getElementById('pretend-sat');
-      pret.addEventListener('click', () => {
-        const on = pret.getAttribute('aria-pressed') !== 'true';
-        pret.setAttribute('aria-pressed', on ? 'true' : 'false');
-        window.MGC_SCHEDULER_NOW = on ? MGCScheduler.instantAtEt('2026-12-05', '07:00').toISOString() : undefined;
-        MGCScheduler.renderAll();
+      document.getElementById('pretend-days').addEventListener('click', ev => {
+        const btn = ev.target.closest('[data-pretend-day]');
+        if (!btn) return;
+        const day = btn.getAttribute('data-pretend-day');
+        pretendDay = pretendDay === day ? null : day;
+        applyPretend();
+      });
+      document.getElementById('pretend-time').addEventListener('change', () => {
+        if (pretendDay) applyPretend();
       });
     }
     start();

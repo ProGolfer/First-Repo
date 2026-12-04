@@ -4,8 +4,9 @@
  * open time, and the golf start time (which is also when registration
  * auto-closes). Times are America/New_York and DST-safe.
  *
- * Default: Saturday on, registration 6:00 AM, golf start / close 9:30 AM ET.
- * Other days off. Nothing changes until an admin edits the schedule.
+ * Default: one Saturday card, registration 6:00 AM, golf start / close 9:30 AM ET.
+ * Any day of the week can be turned on, alone or together, and each day can
+ * have its own open and start times. Nothing changes until an admin edits.
  *
  * Storage: settings row key=weekly_schedule, JSON in the existing `value`
  * text column (the current production app only reads key=app, so it ignores
@@ -439,8 +440,8 @@
 .mgc-edit-title{font-size:15px;font-weight:800;color:#fff}
 .mgc-edit-time{text-align:center;font-size:44px;font-weight:600;font-variant-numeric:tabular-nums;color:#fff;margin:4px 0 8px;letter-spacing:-.02em}
 .mgc-edit-hint{text-align:center;font-size:12px;font-weight:700;color:#93a69b;margin:0 0 8px}
-.mgc-circles{display:flex;justify-content:space-between;gap:4px;margin:14px 0}
-.mgc-circle{width:42px;height:42px;border-radius:50%;border:0;background:#24302b;color:#93a69b;font-weight:800;font-size:14px}
+.mgc-circles{display:flex;justify-content:space-between;align-items:center;gap:2px;margin:14px 0}
+.mgc-circle{flex:none;width:46px;height:46px;min-width:46px;min-height:46px;border-radius:50%;border:0;background:#24302b;color:#93a69b;font-weight:800;font-size:15px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;padding:0}
 .mgc-circle[aria-pressed="true"]{background:#34c759;color:#07210d}
 .mgc-open-row{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:0 4px;margin:6px 0 12px;border:0;border-top:1px solid rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.08);background:transparent;color:#eef4ef;font-weight:700;font-size:16px;border-radius:0}
 .mgc-open-row.on{color:#4ade80}
@@ -621,7 +622,7 @@
     const wheelValue = edit.wheel === 'open' ? edit.open : edit.start;
     const circles = CIRCLE_DAYS.map(d => {
       const on = (edit.days || []).indexOf(d.key) !== -1;
-      return '<button type="button" class="mgc-circle" data-day="' + d.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + d.ch + '</button>';
+      return '<button type="button" class="mgc-circle" data-day="' + d.key + '" aria-label="' + KEY_TO_LABEL[d.key] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + d.ch + '</button>';
     }).join('');
     const msg = edit.message ? '<p class="mgc-sched-msg">' + edit.message + '</p>' : '';
     return '<div class="mgc-sched" id="mgc-weekly-scheduler-card" data-editing="' + edit.id + '">' +

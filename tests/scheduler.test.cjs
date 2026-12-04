@@ -228,8 +228,8 @@ test('edit screen has a scroll wheel, day circles, registration opens, Save, Can
   assert.match(html, /data-wheel="hour"/);
   assert.match(html, /data-wheel="minute"/);
   assert.match(html, /data-wheel="ampm"/);
-  assert.match(html, /data-day="sat" aria-pressed="true"/);
-  assert.match(html, /data-day="sun" aria-pressed="false"/);
+  assert.match(html, /data-day="sat"[^>]*aria-pressed="true"/);
+  assert.match(html, /data-day="sun"[^>]*aria-pressed="false"/);
   assert.match(html, /Registration opens/);
   assert.match(html, /data-act="save"/);
   assert.match(html, /data-act="cancel"/);
@@ -323,6 +323,114 @@ function loadWithDom(now) {
   S._mem && (S._mem.loaded = false);
   return { document: dom.window.document, S };
 }
+
+
+const ALL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+// 8:00 AM ET instants for the week of Nov 30–Dec 6 2026 (EST, UTC-5).
+const DAY_8AM = {
+  mon: '2026-11-30T13:00:00.000Z',
+  tue: '2026-12-01T13:00:00.000Z',
+  wed: '2026-12-02T13:00:00.000Z',
+  thu: '2026-12-03T13:00:00.000Z',
+  fri: '2026-12-04T13:00:00.000Z',
+  sat: '2026-12-05T13:00:00.000Z',
+  sun: '2026-12-06T13:00:00.000Z'
+};
+
+test('each of the 7 days can be scheduled alone with its own open and start times', () => {
+  const S = loadScheduler();
+  for (const key of ALL_DAYS) {
+    const start = key === 'sun' ? '10:00' : '08:15';
+    const open = key === 'sun' ? '07:30' : '07:00';
+    const sched = S.normalize({
+      cards: [{ id: 'c1', start, open, days: [key], enabled: true }],
+      override: null
+    });
+    assert.equal(sched.days[key].enabled, true);
+    assert.equal(sched.days[key].open, open);
+    assert.equal(sched.days[key].start, start);
+    for (const other of ALL_DAYS) {
+      if (other !== key) assert.equal(sched.days[other].enabled, false, other + ' should be off when only ' + key + ' is on');
+    }
+    const info = S.stateAt(sched, DAY_8AM[key]);
+    assert.equal(info.weekday, key);
+    assert.equal(info.hasGame, true);
+    if (key === 'sun') {
+      // 8:00 AM is after Sunday 7:30 open and before 10:00 start
+      assert.equal(info.state, 'open');
+      assert.equal(info.startTime, '10:00');
+    } else {
+      assert.equal(info.state, 'open');
+      assert.equal(info.startTime, '08:15');
+    }
+  }
+});
+
+test('all 7 days together, with different times on multiple cards, cover the whole week', () => {
+  const S = loadScheduler();
+  const sched = S.normalize({
+    cards: [
+      { id: 'c1', start: '08:00', open: '06:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'], enabled: true },
+      { id: 'c2', start: '09:30', open: '06:00', days: ['sat'], enabled: true },
+      { id: 'c3', start: '10:00', open: '07:00', days: ['sun'], enabled: true }
+    ],
+    override: null
+  });
+  for (const key of ALL_DAYS) assert.equal(sched.days[key].enabled, true, key);
+  assert.equal(sched.days.wed.start, '08:00');
+  assert.equal(sched.days.sat.start, '09:30');
+  assert.equal(sched.days.sun.open, '07:00');
+  // Wednesday 7:00 AM ET is inside the 6:00–8:00 window (8:00 AM would already be closed).
+  const wed7 = '2026-12-02T12:00:00.000Z';
+  assert.equal(S.stateAt(sched, wed7).state, 'open');
+  assert.equal(S.stateAt(sched, wed7).startTime, '08:00');
+  assert.equal(S.stateAt(sched, DAY_8AM.sat).state, 'open');
+  assert.equal(S.stateAt(sched, DAY_8AM.sat).startTime, '09:30');
+  assert.equal(S.stateAt(sched, DAY_8AM.sun).state, 'open');
+  assert.equal(S.stateAt(sched, DAY_8AM.sun).startTime, '10:00');
+});
+
+test('weekday cards persist in localStorage and are still there after a reload', async () => {
+  const store = {};
+  const S = loadScheduler({ now: DAY_8AM.fri, store });
+  const saved = S.normalize({
+    cards: [
+      { id: 'c-week', start: '08:00', open: '06:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'], enabled: true },
+      { id: 'c-sat', start: '09:30', open: '06:00', days: ['sat'], enabled: true }
+    ],
+    override: null
+  });
+  await S.save(saved);
+  assert.ok(store[S.LOCAL_KEY]);
+  const S2 = loadScheduler({ now: '2026-11-30T12:00:00.000Z', store }); // Monday 7:00 AM ET, inside 6:00–8:00
+  const loaded = await S2.load();
+  assert.equal(loaded.days.mon.enabled, true);
+  assert.equal(loaded.days.mon.start, '08:00');
+  assert.equal(loaded.days.fri.enabled, true);
+  assert.equal(loaded.days.sat.start, '09:30');
+  assert.equal(loaded.days.sun.enabled, false);
+  const weekdayCard = loaded.cards.find(c => c.days.indexOf('wed') !== -1);
+  assert.ok(weekdayCard);
+  assert.equal(weekdayCard.start, '08:00');
+  const info = S2.current();
+  assert.equal(info.weekday, 'mon');
+  assert.equal(info.hasGame, true);
+  assert.equal(info.state, 'open');
+  assert.equal(info.startTime, '08:00');
+});
+
+test('edit HTML has all 7 day circles, none disabled, and they are in the data model', () => {
+  const S = loadScheduler({ now: DAY_8AM.sat });
+  S._mem.edit = { id: 'c1', start: '09:30', open: '06:00', days: ['sat'], enabled: true, isNew: false, wheel: 'start', message: '' };
+  const html = S.adminHtml();
+  for (const key of ALL_DAYS) {
+    assert.match(html, new RegExp('data-day="' + key + '"'));
+    assert.doesNotMatch(html, new RegExp('data-day="' + key + '"[^>]*disabled'));
+  }
+  assert.match(html, /data-day="mon" aria-label="Monday" aria-pressed="false"/);
+  assert.match(html, /data-day="sat" aria-label="Saturday" aria-pressed="true"/);
+  assert.match(html, /data-day="sun" aria-label="Sunday" aria-pressed="false"/);
+});
 
 test('PROTECTED scoring file was not touched by this branch', () => {
   const { execFileSync } = require('node:child_process');
