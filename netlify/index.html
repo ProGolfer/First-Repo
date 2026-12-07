@@ -29,6 +29,7 @@
     - Organize code into clear sections without changing current behavior.
   -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="mgc-preview-guard.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -4486,6 +4487,7 @@
 
 
     window.supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    if (window.MGCPreviewGuard) window.supabaseClient = MGCPreviewGuard.protect(window.supabaseClient);
 
     // ======================================================
 
@@ -12817,5 +12819,6 @@ async function resetDailyGameIfNeeded() {
 <script src="mgc-nav.js"></script>
 <script src="mgc-push-config.js"></script>
 <script src="mgc-notify.js"></script>
+<script src="mgc-history.js"></script>
 </body>
 </html>
