@@ -4608,7 +4608,7 @@
           loadPlayerHistory();
           break;
         case 'settings':
-          if (isAdminDevice()) showAdminPage('settings');
+          if (isAdminDevice()) showAdminLogin();   // opens the Run the Game password gate
           else alert('Settings are managed by the league admin.');
           break;
         case 'announcements':

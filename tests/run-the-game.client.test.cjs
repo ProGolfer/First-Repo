@@ -309,3 +309,10 @@ test('PROTECTED: the new files never mention scoring, payout, Best 3 or team-sel
   }
   assert.doesNotMatch(code(read('mgc-rungame.css')), /score|payout/i);
 });
+
+test('menu Settings opens the Run the Game password gate on admin devices (showAdminPage no longer called)', () => {
+  const c = INDEX.slice(INDEX.indexOf("case 'settings':"), INDEX.indexOf("case 'announcements':"));
+  assert.match(c, /if \(isAdminDevice\(\)\) showAdminLogin\(\);/);
+  assert.doesNotMatch(INDEX, /showAdminPage\(/);
+  assert.match(INDEX, /function showAdminLogin\(\)\s*\{\s*showView\('view-admin'\)/);
+});
