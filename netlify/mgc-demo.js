@@ -167,7 +167,8 @@
             roundScore: r.total, playerPoints: points, moneyWon: Number(per.toFixed(2)),
             birdies: r.scores.filter((s, h) => s < pars[h]).length,
             frontWin: won('front'), backWin: won('back'), totalWin: won('total'),
-            isCaptain: gi === 0, completeTie: !!payoutData.everyTeamTied
+            isCaptain: gi === 0, completeTie: !!payoutData.everyTeamTied,
+            totalPush: !!cat.total?.push
           };
           const stamp = date + 'T14:30:00.000Z';
           const base = env.buildCanonicalHistoryPayload ? env.buildCanonicalHistoryPayload(item, date, 'Demo') : localPayload(item, date);
@@ -179,12 +180,12 @@
   }
   // Same fields the app writes when a round is finalized (used only if the page's builder is not available).
   function localPayload(i, dateKey) {
-    const won = Number(i.teamPlace) === 1;
+    const won = !i.totalPush && Number(i.teamPlace) === 1;
     return {
       league_player_id: i.player.league_player_id, player_id: i.player.league_player_id, player_name: i.player.name, name: i.player.name,
       game_date: dateKey, date: dateKey, season: String(dateKey).slice(0, 4), team_id: i.team.id, team_name: 'Team ' + i.team.id,
       place: i.teamPlace, finish: i.teamPlace, position: i.teamPlace, won, is_winner: won,
-      result: won ? 'win' : (i.completeTie ? 'push' : 'played'), is_captain: !!i.isCaptain, was_captain: !!i.isCaptain, captain: !!i.isCaptain,
+      result: won ? 'win' : ((i.totalPush || i.completeTie) ? 'push' : 'played'), is_captain: !!i.isCaptain, was_captain: !!i.isCaptain, captain: !!i.isCaptain,
       captain_win: i.isCaptain && won ? 1 : 0, round_score: i.roundScore, stroke_score: i.roundScore, points: i.playerPoints,
       total_points: i.playerPoints, front_score: i.teamFront, back_score: i.teamBack, total_score: i.playerPoints, team_total: i.teamTotal,
       money_won: i.moneyWon, winnings: i.moneyWon, payout: i.moneyWon, front_win: i.frontWin, back_win: i.backWin, total_win: i.totalWin,
