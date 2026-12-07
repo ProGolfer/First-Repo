@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Game Desk preview — Money Game Central</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="mgc-theme.css">
+<script>window.MGC_SCHEDULER_REMOTE_WRITES = false;</script>
+<script src="mgc-scheduler.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    max-width: 460px; margin: 0 auto;
+    padding: 0 0 calc(var(--mgc-tabbar-h) + 18px + env(safe-area-inset-bottom)) !important;
+    font-family: var(--mgc-body);
+  }
+  .fake { background:#3a2a05; color:#f6d98b; font-size:12px; font-weight:700; text-align:center; padding:7px 10px; line-height:1.35; }
+  .names { display:flex; gap:6px; justify-content:center; align-items:center; padding:8px 10px 0; font-size:11px; color:var(--mgc-muted); font-weight:700; flex-wrap:wrap; }
+  .names button { border:1px solid var(--mgc-line-soft); background:transparent; color:var(--mgc-muted); border-radius:999px; padding:6px 10px; font-size:12px; font-weight:800; min-height:32px; }
+  .names button.on { background:var(--mgc-gold); color:#1a1405; border-color:var(--mgc-gold); }
+  .header { padding: 10px 14px 12px; margin: 0; }
+  .header h1 { margin: 0; }
+  .header h1 span { display: block; letter-spacing: .12em; }
+  #desk-nav { background: rgba(4, 12, 8, .96); }
+  .header.is-inner h1 { font-size: 26px; }
+  .header.is-inner h1 span {
+    font-size: 13px; letter-spacing: 0; color: var(--mgc-muted);
+    font-weight: 650; font-family: var(--mgc-body); margin-top: 4px;
+  }
+  .back {
+    width:48px; height:48px; min-width:48px; border-radius:14px;
+    border:1px solid var(--mgc-line-green); background:rgba(74,222,128,.08);
+    color:var(--mgc-green); font-size:24px; font-weight:900;
+    display:flex; align-items:center; justify-content:center;
+  }
+  main { padding:6px 14px 0; }
+  .card2 { background:var(--mgc-panel); border:1px solid var(--mgc-line); border-radius:18px; padding:14px; margin:0 0 12px; box-shadow:var(--mgc-shadow); }
+  .card2 h3 { margin:0 0 8px; font-family:var(--mgc-display); letter-spacing:.06em; color:var(--mgc-gold-2); font-size:19px; }
+  .card2 p, .help { margin:0 0 10px; color:var(--mgc-muted); font-size:13px; line-height:1.45; font-weight:600; }
+  .status { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .pill { display:inline-block; border-radius:999px; padding:6px 12px; font-size:13px; font-weight:900; letter-spacing:.04em; }
+  .pill.open { background:rgba(74,222,128,.16); color:var(--mgc-green); border:1px solid var(--mgc-line-green); }
+  .pill.closed { background:rgba(255,255,255,.06); color:#c9d4cd; border:1px solid var(--mgc-line-soft); }
+  .pill.warn { background:rgba(233,196,106,.16); color:var(--mgc-gold-2); border:1px solid var(--mgc-line); }
+  .big { font-family:var(--mgc-display); font-size:26px; font-weight:800; letter-spacing:.02em; }
+  .sched-line {
+    margin:10px 0 0; padding:10px 12px; border-radius:12px;
+    background:var(--mgc-inset); border:1px solid var(--mgc-line);
+    color:var(--mgc-text); font-weight:800; font-size:14px; line-height:1.4;
+  }
+  .sched-line small { display:block; color:var(--mgc-muted); font-weight:650; font-size:12px; margin-top:2px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; }
+  .stat { background:var(--mgc-inset); border:1px solid var(--mgc-line-soft); border-radius:14px; padding:10px 6px; text-align:center; }
+  .stat b { display:block; font-family:var(--mgc-display); font-size:28px; line-height:1; }
+  .stat small { color:var(--mgc-muted); font-weight:700; font-size:11px; }
+  .next { margin-top:12px; background:rgba(233,196,106,.10); border:1px solid var(--mgc-line); border-radius:12px; padding:10px 12px; color:var(--mgc-gold-2); font-weight:800; font-size:14px; }
+  .grp { font-family:var(--mgc-display); font-size:16px; font-weight:700; letter-spacing:.16em; color:var(--mgc-gold-2); text-transform:uppercase; margin:20px 2px 8px; }
+  .grp small { font-family:var(--mgc-body); letter-spacing:0; text-transform:none; color:var(--mgc-muted); font-size:12px; font-weight:650; margin-left:6px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .tile { position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:2px; text-align:left; min-height:104px; padding:12px; border-radius:18px; border:1px solid var(--mgc-line-green); background:var(--mgc-panel); color:var(--mgc-text); font:inherit; }
+  .tile:active { background:rgba(74,222,128,.12); }
+  .tile .ic { font-size:26px; line-height:1; margin-bottom:4px; }
+  .tile b { font-size:16px; font-weight:850; }
+  .tile small { color:var(--mgc-muted); font-weight:650; font-size:12px; line-height:1.3; }
+  .tile.wide { grid-column:1 / -1; min-height:78px; flex-direction:row; align-items:center; gap:12px; }
+  .tile.gold { border-color:var(--mgc-line); background:linear-gradient(180deg,rgba(60,45,12,.55),rgba(15,23,17,.9)); }
+  .tile.quiet { border-color:var(--mgc-line-soft); }
+  .tile.danger { border-color:rgba(248,113,113,.35); }
+  .badge { position:absolute; top:10px; right:10px; background:#f59e0b; color:#201400; font-weight:900; font-size:13px; min-width:26px; height:26px; border-radius:13px; display:flex; align-items:center; justify-content:center; padding:0 7px; }
+  .btn2 { appearance:none; border:0; border-radius:14px; min-height:52px; width:100%; padding:12px 14px; font:inherit; font-weight:850; font-size:16px; background:var(--mgc-green-deep); color:#fff; margin:6px 0 0; }
+  .btn2.sec { background:rgba(255,255,255,.07); border:1px solid var(--mgc-line-soft); color:var(--mgc-text); }
+  .btn2.gold { background:var(--mgc-gold); color:#1a1405; }
+  .btn2.red { background:#991b1b; color:#fff; }
+  .btn2.warn { background:#92400e; color:#fff; }
+  .btn2.sm { min-height:44px; width:auto; font-size:14px; padding:8px 14px; margin:0; }
+  .btn2[disabled] { opacity:.45; }
+  .btn2.pick { background:rgba(255,255,255,.06); border:2px solid var(--mgc-line-soft); color:var(--mgc-text); }
+  .btn2.pick.on { border-color:var(--mgc-green); background:rgba(74,222,128,.14); color:var(--mgc-green); }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 0; border-top:1px solid var(--mgc-line-soft); }
+  .row:first-of-type { border-top:0; }
+  .row .nm { flex:1; font-weight:800; font-size:15px; min-width:0; }
+  .row .nm small { display:block; color:var(--mgc-muted); font-weight:650; font-size:12px; }
+  .acts { display:flex; gap:8px; }
+  label { display:block; font-size:12px; font-weight:800; color:var(--mgc-muted); margin:10px 0 5px; letter-spacing:.04em; }
+  input[type=text], input[type=number], select, textarea { width:100%; min-height:48px; border-radius:12px; border:1px solid var(--mgc-line-green); background:#0b1b29; color:#fff; font:inherit; font-weight:700; padding:10px 12px; }
+  textarea { min-height:90px; }
+  .seg { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; margin:0 0 12px; }
+  .seg button { min-height:46px; border-radius:12px; border:1px solid var(--mgc-line-soft); background:transparent; color:var(--mgc-muted); font:inherit; font-weight:850; }
+  .seg button.on { background:rgba(74,222,128,.14); color:var(--mgc-green); border-color:var(--mgc-line-green); }
+  details.card2 > summary { list-style:none; cursor:pointer; min-height:44px; display:flex; align-items:center; justify-content:space-between; font-family:var(--mgc-display); letter-spacing:.06em; color:var(--mgc-gold-2); font-size:19px; font-weight:800; }
+  details.card2 > summary::-webkit-details-marker { display:none; }
+  details.card2 > summary::after { content:'▾'; color:var(--mgc-muted); }
+  details.card2[open] > summary::after { content:'▴'; }
+  details.card2 > .in { margin-top:8px; }
+  .score { display:flex; align-items:center; gap:8px; }
+  .score button { width:48px; height:48px; border-radius:14px; border:1px solid var(--mgc-line-green); background:rgba(74,222,128,.08); color:var(--mgc-green); font-size:24px; font-weight:900; }
+  .score b { min-width:34px; text-align:center; font-size:22px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:9px 4px; text-align:center; border-top:1px solid var(--mgc-line-soft); }
+  th:first-child, td:first-child { text-align:left; font-weight:800; }
+  th { color:var(--mgc-muted); font-size:11px; letter-spacing:.08em; border-top:0; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--mgc-green); margin-right:8px; }
+  .toast { position:fixed; left:50%; bottom:calc(var(--mgc-tabbar-h) + 20px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#e9c46a; color:#1a1405; font-weight:850; padding:12px 16px; border-radius:14px; max-width:92%; font-size:14px; z-index:9010; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.7); display:flex; align-items:center; justify-content:center; padding:20px; z-index:9020; }
+  .modal .box { background:#0d1d16; border:1px solid var(--mgc-line); border-radius:18px; padding:18px; max-width:380px; width:100%; }
+  .modal h3 { margin:0 0 8px; font-family:var(--mgc-display); font-size:22px; }
+  .warnbox { background:rgba(248,113,113,.10); border:1px solid rgba(248,113,113,.35); border-radius:12px; padding:10px 12px; color:#fecaca; font-weight:700; font-size:13px; margin-bottom:10px; line-height:1.4; }
+  .foot { text-align:center; color:var(--mgc-muted); font-size:12px; margin-top:22px; font-weight:650; }
+  .foot button { background:none; border:0; color:var(--mgc-muted); text-decoration:underline; font:inherit; min-height:40px; }
+  .health { display:flex; flex-wrap:wrap; gap:8px; }
+  .health span { background:var(--mgc-inset); border:1px solid var(--mgc-line-soft); border-radius:999px; padding:7px 11px; font-size:12px; font-weight:800; }
+  /* Open/close lives on the Registration screen, not on the scheduler card. */
+  .mgc-today, .mgc-today-back { display:none !important; }
+  /* Bottom bar matches the regular app (.mgc-nav in mgc-theme.css), pinned to the demo column. */
+  #desk-nav {
+    max-width: 460px; left: 50%; right: auto; width: 100%;
+    transform: translateX(-50%);
+  }
+  #desk-nav .mgc-nav-btn { font-size: 10px; letter-spacing: 0; }
+  #desk-nav .nav-badge {
+    position:absolute; top:2px; right:18%; background:#f59e0b; color:#201400;
+    font-weight:900; font-size:10px; min-width:16px; height:16px; border-radius:8px;
+    display:flex; align-items:center; justify-content:center; padding:0 4px;
+  }
+</style>
+</head>
+<body>
+<div class="fake">FAKE DATA PREVIEW. Tap around freely. Nothing here reads or changes the real app or database.</div>
+<div class="names">Page name: <button data-name="Game Desk">Game Desk</button><button data-name="Run the Game">Run the Game</button><button data-name="Commissioner">Commissioner</button></div>
+<div id="top"></div>
+<main id="main"></main>
+<div id="layer"></div>
+<nav id="desk-nav" class="mgc-nav" aria-label="Game Desk">
+  <button type="button" class="mgc-nav-btn" data-go="home"><span class="mgc-nav-ic" aria-hidden="true">🏠</span><span>Home</span></button>
+  <button type="button" class="mgc-nav-btn" data-go="registration"><span class="mgc-nav-ic" aria-hidden="true">🔓</span><span>Registration</span></button>
+  <button type="button" class="mgc-nav-btn" data-go="players" id="nav-players"><span class="mgc-nav-ic" aria-hidden="true">👥</span><span>Players</span></button>
+  <button type="button" class="mgc-nav-btn" data-go="teams"><span class="mgc-nav-ic" aria-hidden="true">🚩</span><span>Teams</span></button>
+  <button type="button" class="mgc-nav-btn" data-go="schedule"><span class="mgc-nav-ic" aria-hidden="true">📅</span><span>Schedule</span></button>
+</nav>
+
+<script>
+(function () {
+  'use strict';
+  const KEY = 'mgc_admin_demo_v1';
+  const SEED = () => ({
+    name: 'Game Desk',
+    reg: 'auto',
+    autoOpen: false,
+    pending: ['Demo Dan', 'Demo Eric'],
+    players: [
+      ['Demo Dave', 1, true], ['Demo Mike', 1, false], ['Demo Chris', 1, false], ['Demo Pete', 1, false],
+      ['Demo Sam', 2, true], ['Demo Joe', 2, false], ['Demo Rick', 2, false], ['Demo Tony', 2, false],
+      ['Demo Mark', 3, true], ['Demo Steve', 3, false], ['Demo Lou', 0, false], ['Demo Ray', 0, false]
+    ],
+    submitted: [true, true, false],
+    announcements: [['Shotgun start at 9:30. Carts at the pro shop.', 'Today'], ['Dues are due by month end.', 'Next 3 days']],
+    awards: [['Longest Drive', 'Demo Mike'], ['Most Improved', 'Demo Joe']],
+    scores: { team: 1, hole: 1, vals: [4, 5, 3, 6] },
+    finalized: false,
+    teamMode: 'Auto', picking: 'Down / Down / Up'
+  });
+  let S; try { S = Object.assign(SEED(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) { S = SEED(); }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+  const TEAMS = ['Team 1', 'Team 2', 'Team 3'];
+  const teamOpts = (sel, none) => (none ? '<option value="0">' + none + '</option>' : '') + TEAMS.map((t, i) => '<option value="' + (i + 1) + '"' + (sel === i + 1 ? ' selected' : '') + '>' + t + '</option>').join('');
+
+  let depth = 0;
+  const route = () => (location.hash || '#home').slice(1) || 'home';
+  const screenOf = r => (r === 'schedule-edit' ? 'schedule' : r);
+  const TABS = { home:1, registration:1, players:1, teams:1, schedule:1, 'schedule-edit':1 };
+  function go(name) {
+    if (screenOf(route()) === screenOf(name) && route() === name) { window.scrollTo(0, 0); return; }
+    depth++; history.pushState({ d: depth }, '', '#' + name); paint(); window.scrollTo(0, 0);
+  }
+  function back() {
+    if (depth > 0) history.back();
+    else { history.replaceState({ d: 0 }, '', '#home'); paint(); window.scrollTo(0, 0); }
+  }
+  window.addEventListener('popstate', e => {
+    depth = (e.state && e.state.d) || 0;
+    if (route() !== 'schedule-edit' && window.MGCScheduler && MGCScheduler._mem) MGCScheduler._mem.edit = null;
+    paint();
+  });
+
+  function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+  function confirmBox(title, text, yes, fn) {
+    $('layer').innerHTML = '<div class="modal"><div class="box"><h3>' + esc(title) + '</h3><p class="help">' + esc(text) + '</p><button class="btn2 red" id="cy">' + esc(yes) + '</button><button class="btn2 sec" id="cn">Cancel</button></div></div>';
+    $('cn').onclick = () => { $('layer').innerHTML = ''; };
+    $('cy').onclick = () => { $('layer').innerHTML = ''; fn(); };
+  }
+
+  function schedCard() {
+    const MS = window.MGCScheduler;
+    const cards = MS && MS._mem && MS._mem.schedule && MS._mem.schedule.cards;
+    return (cards || []).find(c => c.enabled && c.days && c.days.length) || (cards && cards[0]) || { days: ['mon','tue','wed','thu','fri','sat','sun'], open: '06:00', start: '09:30' };
+  }
+  function scheduleLine() {
+    const MS = window.MGCScheduler;
+    const c = schedCard();
+    const days = MS && MS.formatRepeat ? MS.formatRepeat(c.days) : 'Every day';
+    const open = MS && MS.time12 ? MS.time12(c.open) : '6:00 AM';
+    const start = MS && MS.time12 ? MS.time12(c.start) : '9:30 AM';
+    return days + ' · Opens ' + open + ' · Golf ' + start;
+  }
+  function start12() { const MS = window.MGCScheduler, c = schedCard(); return MS && MS.time12 ? MS.time12(c.start) : '9:30 AM'; }
+  function open12() { const MS = window.MGCScheduler, c = schedCard(); return MS && MS.time12 ? MS.time12(c.open) : '6:00 AM'; }
+
+  const regOpen = () => S.reg === 'open' || (S.reg === 'auto' && S.autoOpen);
+  const regLine = () => S.reg === 'open' ? 'Opened by the admin' : S.reg === 'closed' ? 'Closed by the admin' : (S.autoOpen ? 'Automatic: closes at golf start, ' + start12() : 'Automatic: opens ' + open12() + ', closes ' + start12());
+  const onList = () => S.players.length;
+  const subCount = () => S.submitted.filter(Boolean).length;
+
+  function setSchedEditing(on) {
+    const hint = document.getElementById('sched-hint');
+    const extra = document.getElementById('sched-extra');
+    if (hint) hint.style.display = on ? 'none' : '';
+    if (extra) extra.style.display = on ? 'none' : '';
+  }
+  async function bootScheduler(openEdit) {
+    const MS = window.MGCScheduler;
+    if (!MS) return;
+    await MS.init();
+    MS.renderAll();
+    hookSchedule();
+    if (openEdit) {
+      const btn = document.querySelector('[data-edit]');
+      if (btn) btn.click();
+      setSchedEditing(true);
+    }
+  }
+  function hookSchedule() {
+    const mount = document.getElementById('mgc-weekly-scheduler');
+    if (!mount || mount.dataset.demoHook) return;
+    mount.dataset.demoHook = '1';
+    mount.addEventListener('click', ev => {
+      const t = ev.target.closest('button');
+      if (!t) return;
+      if (t.getAttribute('data-edit') && route() !== 'schedule-edit') {
+        depth++; history.pushState({ d: depth }, '', '#schedule-edit');
+        setSchedEditing(true);
+        syncNav();
+      }
+      const act = t.getAttribute('data-act');
+      if ((act === 'save' || act === 'cancel' || act === 'delete') && route() === 'schedule-edit') {
+        history.replaceState({ d: depth }, '', '#schedule');
+        setSchedEditing(false);
+        syncNav();
+      }
+    });
+  }
+
+  const SCREENS = {};
+  const tile = (to, ic, title, sub, cls, badge) => '<button class="tile ' + (cls || '') + '" data-go="' + to + '"><span class="ic">' + ic + '</span><b>' + title + '</b><small>' + sub + '</small>' + (badge ? '<span class="badge">' + badge + '</span>' : '') + '</button>';
+
+  SCREENS.home = { title: () => S.name, sub: 'Cliffside Golf Club', html() {
+    const next = S.pending.length ? 'Next: approve ' + S.pending.length + ' waiting player' + (S.pending.length > 1 ? 's' : '') :
+      subCount() < TEAMS.length ? 'Next: waiting on ' + (TEAMS.length - subCount()) + ' team to submit' : S.finalized ? 'Round is finalized. Nice work.' : 'Next: finalize the round';
+    return '<div class="card2 event-status-panel"><div class="status"><div><div class="help" style="margin:0">Registration</div><div class="big">' + (regOpen() ? 'OPEN' : 'CLOSED') + '</div></div><span class="pill ' + (regOpen() ? 'open' : 'closed') + '">' + (S.reg === 'auto' ? 'Automatic' : 'By hand') + '</span></div>' +
+      '<div class="help" style="margin:6px 0 0">' + regLine() + '</div>' +
+      '<div class="sched-line">📅 ' + esc(scheduleLine()) + '<small>Golf times for the week</small></div>' +
+      '<button class="btn2 gold" data-go="schedule-edit">⏰ Set times</button>' +
+      '<div class="stats"><div class="stat"><b>' + onList() + '</b><small>On the list</small></div><div class="stat"><b>' + S.pending.length + '</b><small>Waiting</small></div><div class="stat"><b>' + subCount() + '/' + TEAMS.length + '</b><small>Teams in</small></div></div>' +
+      '<div class="next">' + next + '</div></div>' +
+      '<div class="grp">Game day</div><div class="grid">' +
+      tile('registration', '🔓', 'Registration', regOpen() ? 'Open now' : 'Closed now') +
+      tile('players', '👥', 'Players', 'Approve, add, remove', '', S.pending.length || '') +
+      tile('teams', '🚩', 'Teams &amp; Captains', 'Team count, picking, captains') +
+      tile('scores', '🏆', 'Fix a Score', 'Correct a hole score') +
+      tile('announce', '📢', 'Announcements', 'Post a message to everyone') +
+      tile('finalize', '🏁', 'Finalize Round', S.finalized ? 'Done' : subCount() + ' of ' + TEAMS.length + ' teams in', 'gold') +
+      '</div><div class="grp">Set up <small>now and then</small></div><div class="grid">' +
+      tile('schedule', '📅', 'Weekly Schedule', 'Days, open time, golf start') +
+      tile('awards', '🏅', 'Awards', 'Special awards', 'quiet') +
+      tile('profiles', '🪪', 'Golfer Profiles', 'Who signed in', 'quiet') +
+      tile('history', '📖', 'History Editor', 'Past rounds', 'quiet') +
+      tile('stats', '📈', 'Statistics', 'Averages and rounds', 'quiet') +
+      tile('activity', '🕘', 'Activity Log', 'What happened today', 'quiet') +
+      '</div><div class="grp">Tools <small>careful</small></div><div class="grid">' +
+      tile('alerts', '🔔', 'Notifications', 'Test alerts and system check', 'quiet') +
+      tile('backup', '💾', 'Backup &amp; Restore', 'Save or restore the game', 'quiet') +
+      tile('cleanup', '⚠️', 'Cleanup &amp; Reset', 'Clear data, start a new day', 'quiet danger wide') +
+      '</div><div class="foot">Everything from the old admin page is in here.<br><button data-act="reset">Reset the demo</button></div>';
+  } };
+
+  SCREENS.registration = { title: () => 'Registration', sub: 'Open it, close it, or let the schedule run it', html() {
+    return '<div class="card2"><div class="status"><span class="big">' + (regOpen() ? 'OPEN' : 'CLOSED') + '</span><span class="pill ' + (regOpen() ? 'open' : 'closed') + '">' + (S.reg === 'auto' ? 'Automatic' : 'By hand') + '</span></div><p style="margin-top:8px">' + regLine() + '</p></div>' +
+      '<button class="btn2 pick ' + (S.reg === 'open' ? 'on' : '') + '" data-reg="open">🔓 Open registration now</button>' +
+      '<button class="btn2 pick ' + (S.reg === 'closed' ? 'on' : '') + '" data-reg="closed">🔒 Close registration now</button>' +
+      '<button class="btn2 pick ' + (S.reg === 'auto' ? 'on' : '') + '" data-reg="auto">⏰ Back to the automatic schedule</button>' +
+      '<p class="help" style="margin-top:14px">Automatic: opens and closes at the times on the Weekly Schedule. Opening or closing by hand beats the schedule until you tap automatic again.</p>' +
+      '<button class="btn2 sec" data-go="schedule">📅 Change the times</button>' +
+      '<button class="btn2 sec" data-act="flip" style="margin-top:14px;opacity:.7;font-size:13px;min-height:44px">Demo only: pretend it is ' + (S.autoOpen ? 'before 6:00 AM' : '7:00 AM') + '</button>';
+  } };
+
+  SCREENS.players = { title: () => 'Players', sub: 'Approve, add or remove', html() {
+    const tab = S.ptab || 'wait';
+    const wait = S.pending.length ? S.pending.map((n, i) => '<div class="row"><div class="nm">' + esc(n) + '<small>Asked to join</small></div><div class="acts"><button class="btn2 sm" data-approve="' + i + '">Approve</button><button class="btn2 sm sec" data-decline="' + i + '">Decline</button></div></div>').join('') : '<p class="help">No one is waiting. You can approve anyone at any time, even while registration is open.</p>';
+    const list = S.players.map((p, i) => '<div class="row"><div class="nm">' + (p[2] ? '👑 ' : '') + esc(p[0]) + '<small>' + (p[1] ? TEAMS[p[1] - 1] : 'No team yet') + '</small></div><button class="btn2 sm sec" data-cap="' + i + '">' + (p[2] ? 'Remove captain' : 'Make captain') + '</button></div>').join('');
+    return '<div class="seg"><button data-ptab="wait" class="' + (tab === 'wait' ? 'on' : '') + '">Waiting (' + S.pending.length + ')</button><button data-ptab="list" class="' + (tab === 'list' ? 'on' : '') + '">On the list (' + S.players.length + ')</button></div>' +
+      '<div class="card2">' + (tab === 'wait' ? wait : list) + '</div>' +
+      '<details class="card2"><summary>➕ Add a player</summary><div class="in"><label>NAME</label><input type="text" id="np-name" placeholder="Player name" autocomplete="off"><label>TEAM</label><select id="np-team">' + teamOpts(0, 'No team yet') + '</select><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="np-cap" style="width:22px;height:22px"> Make captain</label><button class="btn2" data-act="addplayer">Add approved player</button></div></details>' +
+      '<details class="card2"><summary>🗑 Remove a player</summary><div class="in"><p>Use this for a double sign-up, a wrong name, or someone who backed out.</p><select id="rm-sel">' + S.players.map((p, i) => '<option value="' + i + '">' + esc(p[0]) + '</option>').join('') + '</select><button class="btn2 warn" data-act="rmplayer">Remove selected player</button></div></details>';
+  } };
+
+  SCREENS.teams = { title: () => 'Teams & Captains', sub: 'Everything for building today’s teams', html() {
+    const waiting = S.players.map((p, i) => [p, i]).filter(x => !x[0][1]);
+    return '<details class="card2" open><summary>🚩 How many teams</summary><div class="in"><p>Normal days use the automatic count. For an odd turnout, set today’s number here.</p><div class="status"><span class="pill warn">' + S.teamMode + '</span></div><label>TEAMS</label><select><option>2 Teams</option><option selected>3 Teams</option><option>4 Teams</option><option>5 Teams</option></select><button class="btn2" data-toast="Demo: team count saved">Apply</button><button class="btn2 sec" data-toast="Demo: back to automatic">↩ Use the automatic count</button></div></details>' +
+      '<details class="card2"><summary>👑 Captains</summary><div class="in">' + TEAMS.map((t, i) => '<label>' + t.toUpperCase() + '</label><select>' + ['— No captain —'].concat(S.players.map(p => p[0])).map((n, k) => '<option' + (k === [0, 5, 9][i] + (i ? 0 : 1) ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>').join('') + '<p class="help" style="margin-top:10px">Captains only see their own team’s controls.</p></div></details>' +
+      '<details class="card2"><summary>🐍 Picking order</summary><div class="in"><label>ORDER</label><select><option selected>Down / Down / Up</option><option>Snake</option><option>Custom</option></select><label>FIRST PICK</label><select>' + teamOpts(1) + '</select><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:22px;height:22px"> Make this my default</label><button class="btn2" data-toast="Demo: picking order saved">Save picking order</button><button class="btn2 sec" data-toast="Demo: saved default restored">↩ Use saved default</button></div></details>' +
+      '<details class="card2" open><summary>🧍 Players waiting for a team (' + waiting.length + ')</summary><div class="in">' + (waiting.length ? waiting.map(x => '<div class="row"><div class="nm">' + esc(x[0][0]) + '</div><select style="width:110px" data-tsel="' + x[1] + '">' + teamOpts(0, 'Pick…') + '</select></div>').join('') : '<p class="help">Everyone is on a team.</p>') + '</div></details>' +
+      '<details class="card2"><summary>📋 Teams (' + subCount() + ' of ' + TEAMS.length + ' submitted)</summary><div class="in">' + TEAMS.map((t, i) => '<div class="row"><div class="nm">' + t + '<small>' + S.players.filter(p => p[1] === i + 1).map(p => p[0].replace('Demo ', '')).join(', ') + '</small></div><span class="pill ' + (S.submitted[i] ? 'open' : 'closed') + '">' + (S.submitted[i] ? 'Submitted' : 'Not yet') + '</span></div>').join('') + '<button class="btn2" data-toast="Demo: teams submitted">Submit teams</button></div></details>' +
+      '<details class="card2"><summary>📱 Captain link &amp; override</summary><div class="in"><p>Captains open their own team page from the QR code or link.</p><button class="btn2 sec" data-toast="Demo: QR shown here">Show captain QR</button><button class="btn2 sec" data-toast="Demo: captains-only mode on">Admin override: open captains only</button></div></details>';
+  } };
+
+  SCREENS.scores = { title: () => 'Fix a Score', sub: 'Corrects a saved score. Scoring rules stay the same.', html() {
+    const sc = S.scores, pts = sc.vals.reduce((a, b) => a + Math.max(0, 6 - b), 0);
+    return '<div class="card2"><label style="margin-top:0">TEAM</label><select id="sc-team">' + teamOpts(sc.team) + '</select><label>HOLE</label><select id="sc-hole">' + Array.from({ length: 18 }, (_, i) => '<option' + (sc.hole === i + 1 ? ' selected' : '') + ' value="' + (i + 1) + '">Hole ' + (i + 1) + '</option>').join('') + '</select></div>' +
+      '<div class="card2">' + ['Dave', 'Mike', 'Chris', 'Pete'].map((n, i) => '<div class="row"><div class="nm">Demo ' + n + '</div><div class="score"><button data-sc="' + i + ',-1">−</button><b>' + sc.vals[i] + '</b><button data-sc="' + i + ',1">+</button></div></div>').join('') + '<p class="help" style="margin-top:10px">Demo preview points: ' + pts + '. The real page shows the real hole points.</p><button class="btn2" data-toast="Demo: correction saved">Save score correction</button><button class="btn2 sec" data-toast="Demo: hole cleared">Clear this hole</button></div>' +
+      '<details class="card2"><summary>🗑 Clear a whole team’s score</summary><div class="in"><div class="warnbox">This wipes every hole for the team you pick.</div><select>' + teamOpts(1) + '</select><button class="btn2 warn" data-confirm="Clear this team’s score?|Every hole for the selected team is cleared.|Clear team score">Clear selected team score</button></div></details>';
+  } };
+
+  SCREENS.announce = { title: () => 'Announcements', sub: 'Shows on the home page and alerts phones', html() {
+    return '<div class="card2"><label style="margin-top:0">TITLE / MESSAGE</label><textarea id="an-msg" placeholder="Type your message"></textarea><label>SHOW FOR</label><select><option>Today</option><option>Next 3 days</option><option>One week</option></select><button class="btn2" data-act="postann">Publish announcement</button></div>' +
+      '<div class="grp">Active</div><div class="card2">' + (S.announcements.length ? S.announcements.map((a, i) => '<div class="row"><div class="nm">' + esc(a[0]) + '<small>' + esc(a[1]) + '</small></div><div class="acts"><button class="btn2 sm sec" data-toast="Demo: edit opens the form">Edit</button><button class="btn2 sm sec" data-delann="' + i + '">Delete</button></div></div>').join('') : '<p class="help">Nothing active.</p>') + '</div>' +
+      '<details class="card2"><summary>Expired</summary><div class="in"><p class="help">Last week: Course aeration on the back nine.</p></div></details>';
+  } };
+
+  SCREENS.finalize = { title: () => 'Finalize Round', sub: 'Posts today’s results to league history', html() {
+    const ready = subCount() === TEAMS.length;
+    return '<div class="card2"><div class="status"><span class="big">' + subCount() + ' of ' + TEAMS.length + ' teams in</span><span class="pill ' + (S.finalized ? 'open' : ready ? 'warn' : 'closed') + '">' + (S.finalized ? 'Done' : ready ? 'Ready' : 'Waiting') + '</span></div><p style="margin-top:8px">Finalize unlocks once every team has submitted its official final score.</p>' +
+      '<button class="btn2 gold" data-act="finalize"' + (!ready || S.finalized ? ' disabled' : '') + '>🏁 Finalize &amp; post to league</button></div>' +
+      '<p class="help">This posts the exact results already shown in Money Game Central to permanent league history. It does not recalculate scoring.</p>' +
+      (ready ? '' : '<button class="btn2 sec" data-act="lastteam" style="opacity:.7;font-size:13px;min-height:44px">Demo only: pretend the last team submitted</button>');
+  } };
+
+  SCREENS.schedule = { title: () => 'Weekly Schedule', sub: 'Tap the time to change it', html() {
+    return '<p class="help" id="sched-hint">Tap the big time to set golf start and registration open. Scroll the wheels, then tap Save.</p>' +
+      '<div id="mgc-weekly-scheduler"></div>' +
+      '<div id="sched-extra"><p class="help">Registration closes by itself at golf start. Use Registration to open or close it by hand.</p>' +
+      '<button class="btn2 sec" data-go="registration">🔓 Go to Registration</button></div>';
+  }, after() { bootScheduler(route() === 'schedule-edit'); } };
+  SCREENS['schedule-edit'] = SCREENS.schedule;
+
+  SCREENS.awards = { title: () => 'Awards', sub: 'Special awards for players', html() {
+    return '<div class="card2"><label style="margin-top:0">AWARD NAME</label><input type="text" id="aw-t" placeholder="Example: Longest Drive"><label>PLAYER</label><select id="aw-p">' + S.players.map(p => '<option>' + esc(p[0]) + '</option>').join('') + '</select><button class="btn2" data-act="addaward">Save award</button></div>' +
+      '<div class="grp">Existing awards (' + S.awards.length + ')</div><div class="card2">' + S.awards.map(a => '<div class="row"><div class="nm">' + esc(a[0]) + '<small>' + esc(a[1]) + '</small></div></div>').join('') + '</div><p class="help">Golfers see these in the Trophy Room.</p>';
+  } };
+
+  SCREENS.profiles = { title: () => 'Golfer Profiles', sub: 'Who has signed in', html() {
+    return '<div class="card2">' + [['demo.dave@example.com', 'Demo Dave'], ['demo.mike@example.com', 'Demo Mike'], ['demo.new@example.com', 'Not linked yet']].map(r => '<div class="row"><div class="nm">' + r[0] + '<small>' + r[1] + '</small></div><button class="btn2 sm sec" data-toast="Demo: ' + (r[1].startsWith('Not') ? 'link' : 'unlink') + ' opens here">' + (r[1].startsWith('Not') ? 'Link' : 'Unlink') + '</button></div>').join('') + '</div><p class="help">Unlink or relink a profile if someone claimed the wrong name.</p>';
+  } };
+
+  SCREENS.history = { title: () => 'History Editor', sub: 'Past rounds', html() {
+    return '<div class="card2"><label style="margin-top:0">SEASON</label><select><option>2026</option><option>2025</option></select><label>PLAYER</label><select><option>All players</option>' + S.players.map(p => '<option>' + esc(p[0]) + '</option>').join('') + '</select><button class="btn2">Apply filters</button><button class="btn2 sec">Clear filters</button></div>' +
+      '<div class="card2">' + [['Sep 12, 2026', '3 teams · 12 players'], ['Sep 5, 2026', '3 teams · 11 players'], ['Aug 29, 2026', '2 teams · 8 players']].map((r, i) => '<div class="row"><div class="nm">' + r[0] + '<small>' + r[1] + '</small></div><input type="radio" name="hr" data-hr style="width:24px;height:24px"></div>').join('') + '<button class="btn2 red" id="hr-del" data-confirm="Delete this round?|This removes the round from league history. This cannot be undone.|Delete round" disabled>🗑 Delete selected round</button></div>';
+  }, after() { document.querySelectorAll('[data-hr]').forEach(r => r.onchange = () => { $('hr-del').disabled = false; }); } };
+
+  SCREENS.stats = { title: () => 'Statistics', sub: 'Averages and recent rounds', html() {
+    return '<div class="card2"><h3>Player statistics</h3><table><tr><th>PLAYER</th><th>RDS</th><th>AVG</th><th>BEST</th></tr>' + S.players.slice(0, 6).map((p, i) => '<tr><td>' + esc(p[0]) + '</td><td>' + (8 - i) + '</td><td>' + (38 + i).toFixed(1) + '</td><td>' + (34 + i) + '</td></tr>').join('') + '</table></div>' +
+      '<div class="card2"><h3>Today’s team snapshot</h3>' + TEAMS.map((t, i) => '<div class="row"><div class="nm">' + t + '</div><b>' + [41, 38, 44][i] + '</b></div>').join('') + '</div><button class="btn2 sec" data-toast="Demo: refreshed">Refresh</button>';
+  } };
+
+  SCREENS.activity = { title: () => 'Activity Log', sub: 'What happened today', html() {
+    const f = S.afilter || 'All';
+    const all = [['Players', '9:02 AM', 'Demo Dan asked to join'], ['Teams', '9:10 AM', 'Team 1 submitted'], ['Announcements', '8:40 AM', 'Announcement published'], ['System', '8:00 AM', 'Registration opened by schedule']];
+    return '<div class="seg" style="grid-auto-flow:row;grid-template-columns:repeat(3,1fr)">' + ['All', 'Players', 'Teams', 'Announcements', 'System'].map(x => '<button data-af="' + x + '" class="' + (f === x ? 'on' : '') + '">' + x + '</button>').join('') + '</div>' +
+      '<div class="card2">' + all.filter(a => f === 'All' || a[0] === f).map(a => '<div class="row"><div class="nm">' + a[2] + '<small>' + a[1] + ' · ' + a[0] + '</small></div></div>').join('') + '</div>' +
+      '<button class="btn2 sec" data-toast="Demo: refreshed">Refresh</button><details class="card2" style="margin-top:12px"><summary>🧹 Timeline cleanup</summary><div class="in"><button class="btn2 warn" data-confirm="Clear the timeline?|This clears the activity log only. Scores and players are not touched.|Clear timeline">Clear activity log</button></div></details>';
+  } };
+
+  SCREENS.alerts = { title: () => 'Notifications', sub: 'Test alerts and a system check', html() {
+    return '<div class="card2"><h3>System check</h3><div class="health"><span><i class="dot"></i>Database</span><span><i class="dot"></i>Notifications</span><span><i class="dot"></i>Weather</span><span><i class="dot"></i>Backup</span></div></div>' +
+      '<div class="card2"><h3>Send a test</h3><p>Sends a test alert to this device.</p><button class="btn2" data-toast="Demo: test alert sent">🔔 Send test notification</button></div>' +
+      '<details class="card2"><summary>🧪 Troubleshooting</summary><div class="in"><button class="btn2 sec" data-toast="Demo: diagnostics ran, all good">Run notification diagnostics</button><button class="btn2 sec" data-toast="Demo: test inserted">Insert test database notification</button></div></details>';
+  } };
+
+  SCREENS.backup = { title: () => 'Backup & Restore', sub: 'Save today’s game or get it back', html() {
+    return '<div class="card2"><h3>Save a backup</h3><p>Saves today’s full game to a file on this phone.</p><button class="btn2" data-toast="Demo: backup file saved">💾 Export backup</button></div>' +
+      '<div class="card2"><h3>Restore</h3><div class="warnbox">Restoring replaces today’s game with the backup.</div><button class="btn2 sec" data-toast="Demo: file picker opens">📂 Restore from a backup file</button><label>AUTO-SAVES</label><select><option>Today 9:15 AM</option><option>Today 8:45 AM</option></select><button class="btn2 sec" data-confirm="Restore this auto-save?|Today’s game is replaced by the selected auto-save.|Restore">↩ Restore selected auto-save</button></div>';
+  } };
+
+  SCREENS.cleanup = { title: () => 'Cleanup & Reset', sub: 'Only for when something went wrong', html() {
+    const b = (cls, label, t, txt, yes) => '<button class="btn2 ' + cls + '" data-confirm="' + t + '|' + txt + '|' + yes + '">' + label + '</button>';
+    return '<div class="warnbox">These are for cleanup. Every one asks you to confirm first. League history is not touched by any of them.</div><div class="card2">' +
+      b('warn', 'Clear pending players', 'Clear pending players?', 'Removes everyone waiting for approval.', 'Clear pending') +
+      b('red', 'Clear all players', 'Clear all players?', 'Removes every player from today’s list.', 'Clear all players') +
+      b('warn', 'Clear teams', 'Clear teams?', 'Removes today’s team assignments.', 'Clear teams') +
+      b('warn', 'Clear scores', 'Clear scores?', 'Removes today’s scores.', 'Clear scores') +
+      b('red', 'Start a new day', 'Start a new day?', 'Resets today’s game for a fresh round.', 'Start new day') + '</div><p class="help">One-player removal lives under Players.</p>';
+  } };
+
+
+  function syncNav() {
+    const r = screenOf(route());
+    document.querySelectorAll('#desk-nav .mgc-nav-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-go') === r);
+    });
+    const navP = document.getElementById('nav-players');
+    if (navP) {
+      let badge = navP.querySelector('.nav-badge');
+      if (S.pending.length) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'nav-badge'; navP.appendChild(badge); }
+        badge.textContent = S.pending.length;
+      } else if (badge) badge.remove();
+    }
+  }
+
+  function paint() {
+    let r = route();
+    const key = screenOf(r);
+    if (!SCREENS[key]) { r = 'home'; }
+    const sc = SCREENS[screenOf(r) === 'home' && !SCREENS[r] ? 'home' : screenOf(r)];
+    const isHome = screenOf(r) === 'home';
+    const left = isHome
+      ? '<div class="logo-mark" aria-hidden="true">⛳</div>'
+      : '<button class="back" aria-label="Back" data-act="back">←</button>';
+    const title = isHome
+      ? '<h1>' + esc((sc.title() || 'Game Desk').toUpperCase()) + ' <span>Cliffside Golf Club</span></h1>'
+      : '<h1>' + esc(sc.title()) + ' <span>' + esc(sc.sub) + '</span></h1>';
+    $('top').innerHTML = '<div class="header' + (isHome ? '' : ' is-inner') + '"><div class="header-logo">' + left + '<div>' + title + '</div></div></div>';
+    $('main').innerHTML = sc.html();
+    document.querySelectorAll('.names button').forEach(b => b.classList.toggle('on', b.dataset.name === S.name));
+    syncNav();
+    if (sc.after) sc.after();
+  }
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('button, [data-go]'); if (!t) return;
+    // Let the real scheduler handle its own buttons.
+    if (t.closest('#mgc-weekly-scheduler')) return;
+    const d = t.dataset;
+    if (d.name) { S.name = d.name; save(); return paint(); }
+    if (d.go) return go(d.go);
+    if (d.act === 'back') return back();
+    if (d.toast) return toast(d.toast);
+    if (d.confirm) { const [a, b, c] = d.confirm.split('|'); return confirmBox(a, b, c, () => toast('Demo only: nothing was changed')); }
+    if (d.reg) { S.reg = d.reg; save(); toast(d.reg === 'open' ? 'Registration opened' : d.reg === 'closed' ? 'Registration closed' : 'Back on the automatic schedule'); return paint(); }
+    if (d.act === 'flip') { S.autoOpen = !S.autoOpen; save(); return paint(); }
+    if (d.act === 'reset') { S = SEED(); save(); toast('Demo reset'); return paint(); }
+    if (d.ptab) { S.ptab = d.ptab; save(); return paint(); }
+    if (d.af) { S.afilter = d.af; save(); return paint(); }
+    if (d.approve != null) { const n = S.pending.splice(+d.approve, 1)[0]; S.players.push([n, 0, false]); save(); toast(n + ' approved'); return paint(); }
+    if (d.decline != null) { const n = S.pending.splice(+d.decline, 1)[0]; save(); toast(n + ' declined'); return paint(); }
+    if (d.cap != null) { S.players[+d.cap][2] = !S.players[+d.cap][2]; save(); return paint(); }
+    if (d.act === 'addplayer') { const n = $('np-name').value.trim(); if (!n) return toast('Type a name first'); S.players.push([n, +$('np-team').value, $('np-cap').checked]); save(); toast(n + ' added'); S.ptab = 'list'; return paint(); }
+    if (d.act === 'rmplayer') { const i = +$('rm-sel').value, n = S.players[i][0]; return confirmBox('Remove ' + n + '?', 'They come off today’s list. History is not touched.', 'Remove', () => { S.players.splice(i, 1); save(); toast(n + ' removed'); paint(); }); }
+    if (d.sc) { const [i, k] = d.sc.split(',').map(Number); S.scores.vals[i] = Math.max(1, S.scores.vals[i] + k); save(); return paint(); }
+    if (d.act === 'postann') { const m = $('an-msg').value.trim(); if (!m) return toast('Type a message first'); S.announcements.unshift([m, 'Today']); save(); toast('Published'); return paint(); }
+    if (d.delann != null) { S.announcements.splice(+d.delann, 1); save(); return paint(); }
+    if (d.act === 'lastteam') { S.submitted = S.submitted.map(() => true); save(); return paint(); }
+    if (d.act === 'finalize') return confirmBox('Finalize the round?', 'This posts today’s results to league history.', 'Finalize', () => { S.finalized = true; save(); toast('Round finalized (demo)'); paint(); });
+    if (d.act === 'addaward') { const n = $('aw-t').value.trim(); if (!n) return toast('Type an award name'); S.awards.unshift([n, $('aw-p').value]); save(); toast('Award saved'); return paint(); }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.tsel != null && +t.value) { S.players[+t.dataset.tsel][1] = +t.value; save(); toast('Added to ' + TEAMS[+t.value - 1]); paint(); }
+    if (t.id === 'sc-team') { S.scores.team = +t.value; save(); }
+    if (t.id === 'sc-hole') { S.scores.hole = +t.value; save(); }
+  });
+
+  history.replaceState({ d: 0 }, '', location.hash || '#home');
+  const start = async () => {
+    if (window.MGCScheduler) {
+      try { await MGCScheduler.init(); } catch (_) {}
+    }
+    paint();
+  };
+  start();
+})();
+</script>
+</body>
+</html>
