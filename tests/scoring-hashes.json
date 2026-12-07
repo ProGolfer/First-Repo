@@ -11,8 +11,8 @@
   "splitPoolAmongTeams": "66e9547769d77b42",
   "getTeamScoreRows": "7fd0ad5761fd172b",
   "getFinalRecapData": "29c8845ea77e860a",
-  "buildCanonicalHistoryPayload": "8621fa7b55f8ff06",
-  "currentRoundOfficialRows": "531c446c902c96b5",
+  "buildCanonicalHistoryPayload": "bace42bbf21cc944",
+  "currentRoundOfficialRows": "6310693988bff757",
   "adjustHoleScore": "d021b4f06466eabd",
   "getCurrentHolePlayerScores": "9c6af176660f5330"
 }

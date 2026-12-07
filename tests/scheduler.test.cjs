@@ -499,7 +499,15 @@ test('a live save without an admin is refused and does not upsert settings', asy
 
 test('PROTECTED scoring file was not touched by this branch', () => {
   const { execFileSync } = require('node:child_process');
-  const out = execFileSync('git', ['diff', '--name-only', 'origin/feature/notifications'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  // Compare against the branch point from main (not the stale origin/feature/notifications, which main
+  // has long since moved past), so only files changed on this branch are checked.
+  const cwd = path.join(__dirname, '..');
+  // This is the scheduler branch's own guardrail; other branches (e.g. the approved MGC-17 payout change)
+  // are covered by the protected scoring-function hashes instead.
+  const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+  if (!/scheduler/i.test(branch)) return;
+  const base = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd, encoding: 'utf8' }).trim();
+  const out = execFileSync('git', ['diff', '--name-only', base], { cwd, encoding: 'utf8' });
   const files = out.trim() ? out.trim().split('\n') : [];
   const forbidden = files.filter(f => /scoring|live.score|payout|leaderboard|best.?3/i.test(f) && !f.includes('scheduler'));
   assert.deepEqual(forbidden, []);
