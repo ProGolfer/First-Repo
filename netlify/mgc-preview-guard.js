@@ -3,24 +3,21 @@
 (function (root) {
   'use strict';
   const LIVE_HOST = 'golf-money-game-live.netlify.app';
-  const WRITE_RPC = {
-    save_weekly_schedule: true,
-    register_for_today: true,
-    create_my_profile: true,
-    claim_legacy_profile: true,
-    admin_approve_claim: true,
-    admin_reject_claim: true,
-    admin_unlink_profile: true,
-    admin_relink_profile: true,
-    admin_set_admin: true,
-    admin_assign_captain: true,
-    admin_save_announcement: true,
-    admin_delete_announcement: true,
-    admin_set_announcement_pinned: true,
-    admin_set_registration_window: true,
-    delete_push_subscription: true,
-    clear_all_notifications: true,
-    clear_notification: true
+  // Default deny: on a preview only these read-only server functions may run.
+  // Anything else (saves, registers, approvals, marks-as-read, unregister, ...) is blocked.
+  const READ_RPC = {
+    _weekly_schedule: true,
+    registration_status: true,
+    current_golfer_id: true,
+    my_claim_status: true,
+    my_golfer_profile: true,
+    check_profile_name: true,
+    admin_list_profiles: true,
+    admin_list_claim_requests: true,
+    admin_captain_board: true,
+    my_captain_today: true,
+    my_notifications: true,
+    my_push_status: true
   };
 
   function hostname() {
@@ -38,36 +35,30 @@
   }
 
   function isWriteRpc(name) {
-    const n = String(name || '');
-    if (WRITE_RPC[n]) return true;
-    if (/^(save|register|create|claim|delete|clear|process|notify)_/.test(n)) return true;
-    if (/^admin_(set|save|delete|approve|reject|unlink|relink|assign)_/.test(n)) return true;
-    return false;
+    return !READ_RPC[String(name || '')];
   }
 
   function blockedResult() {
     const err = { message: 'This preview is read-only. Nothing was saved to the live league.', code: 'MGC_PREVIEW_READONLY' };
     const p = Promise.resolve({ data: null, error: err });
-    const chain = {
-      then: p.then.bind(p),
-      catch: p.catch.bind(p),
-      finally: p.finally.bind(p),
-      select() { return chain; },
-      eq() { return chain; },
-      in() { return chain; },
-      is() { return chain; },
-      match() { return chain; },
-      order() { return chain; },
-      limit() { return chain; },
-      single() { return chain; },
-      maybeSingle() { return chain; }
-    };
+    const chain = new Proxy({}, {
+      get(_, prop) {
+        if (prop === 'then') return p.then.bind(p);
+        if (prop === 'catch') return p.catch.bind(p);
+        if (prop === 'finally') return p.finally.bind(p);
+        return function () { return chain; };
+      }
+    });
     return chain;
   }
 
+  let lastFlash = 0;
   function flash(msg) {
     try {
-      if (typeof root.showToast === 'function') root.showToast(msg, 'warn');
+      const now = Date.now();
+      if (now - lastFlash < 3000) return;   // one notice at a time, not one per blocked call
+      lastFlash = now;
+      if (typeof root.showToast === 'function') root.showToast('Preview is read-only', 'Nothing was saved to the live league.');
       else if (typeof root.alert === 'function') root.alert(msg);
     } catch (_) {}
   }
@@ -107,6 +98,19 @@
         }
         return origRpc(name, args, opts);
       };
+    }
+    if (client.storage && typeof client.storage.from === 'function') {
+      const origStorage = client.storage.from.bind(client.storage);
+      client.storage.from = function (bucket) {
+        const b = origStorage(bucket);
+        ['upload', 'update', 'remove', 'move', 'copy', 'createSignedUploadUrl'].forEach(m => {
+          b[m] = function () { flash('Preview is read-only. Nothing was saved to the live league.'); return blockedResult(); };
+        });
+        return b;
+      };
+    }
+    if (client.functions && typeof client.functions.invoke === 'function') {
+      client.functions.invoke = function () { flash('Preview is read-only. Nothing was saved to the live league.'); return blockedResult(); };
     }
     try { showBanner(); } catch (_) {}
     return client;

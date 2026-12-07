@@ -12,7 +12,7 @@
     Current Stable Features:
     - Dashboard / Game Overview
     - Registration
-    - Admin Control Center
+    - Run the Game (admin area)
     - Auto / Manual Team Mode
     - Captains Only QR Unlock
     - Captain QR Device Link for Live Scoring
@@ -3284,6 +3284,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap">
   <link rel="stylesheet" href="mgc-theme.css">
+  <link rel="stylesheet" href="mgc-rungame.css">
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#06130d">
   <link rel="apple-touch-icon" href="/icon-192.png">
@@ -3341,7 +3342,7 @@
       <div class="quick-nav-grid">
         <button class="quick-nav-item" onclick="quickNavGo('notifications')"><span class="quick-nav-icon">🔔</span><span>Notifications</span><small>Unread activity</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('settings')"><span class="quick-nav-icon">⚙</span><span>Settings</span><small>App preferences</small></button>
-        <button class="quick-nav-item admin-link" onclick="quickNavGo('admin')"><span class="quick-nav-icon">🔒</span><span>Admin Command Center</span><small>Admins only</small></button>
+        <button class="quick-nav-item admin-link" onclick="quickNavGo('admin')"><span class="quick-nav-icon">🔒</span><span>Run the Game</span><small>Admins only</small></button>
       </div>
     </aside>
 
@@ -3780,144 +3781,175 @@
     </div>
 
     <div id="view-admin" class="card hidden">
-      <div class="header"><h1>🔐 Admin Access</h1></div>
+      <div class="header"><h1>🔐 Run the Game</h1></div>
       <div class="form-group"><label>Password</label><input type="password" id="admin-password" placeholder="Enter password"></div>
       <button class="btn btn-primary" onclick="adminLogin()">Login</button>
       <button class="btn btn-back" onclick="showView('view-home')">← Back</button>
     </div>
 
-    <div id="view-admin-dashboard" class="card hidden">
-      <div class="header">
+<div id="view-admin-dashboard" class="card hidden">
+      <div class="header rtg-header" id="rtg-header">
         <div class="header-logo">
-          <div class="logo-mark">⚙️</div>
-          <h1>ADMIN <span>CONTROL CENTER</span></h1>
+          <div class="logo-mark" id="rtg-logo" aria-hidden="true">⛳</div>
+          <button type="button" class="rtg-back" id="rtg-back" aria-label="Back" onclick="MGCRunGame.back()" style="display:none">←</button>
+          <div><h1><b id="rtg-title">RUN THE GAME</b> <span id="rtg-sub">Money Game Central</span></h1></div>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" type="button" onclick="toggleNotificationCenter(); return false;" aria-label="Notifications">🔔</button>
+          <button class="icon-btn" type="button" onclick="toggleQuickNav(); return false;" aria-label="Open quick menu">☰</button>
         </div>
       </div>
 
-      <div class="admin-top-status" id="admin-status-card">
-        <strong>Registration Status: <span id="admin-reg-status" class="closed">CLOSED</span></strong>
-        <div style="margin-top:8px;">Registration is closed. No new players can register.</div>
-      </div>
-
-      <div class="admin-status-mini">
-        <div class="admin-mini-card"><strong id="admin-mini-total">0</strong><small>Total Players</small></div>
-        <div class="admin-mini-card"><strong id="admin-mini-pending">0</strong><small>Pending</small></div>
-        <div class="admin-mini-card"><strong id="admin-mini-captains">0</strong><small>Captains</small></div>
-        <div class="admin-mini-card"><strong id="admin-mini-notifications">0</strong><small>Notifications</small></div>
-      </div>
-
-      <div class="admin-control-shell">
-        <div class="admin-sidebar">
-          <div class="admin-sidebar-title">Command Center</div>
-          <button class="admin-side-btn active" onclick="switchAdminTab('dashboard', event)"><span>🏠</span><span>Dashboard</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('players', event)"><span>👥</span><span>Players</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('teams', event)"><span>🚩</span><span>Teams</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('announcements', event)"><span>📢</span><span>Announcements</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('scores', event)"><span>🏆</span><span>Score Control</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('tools', event)"><span>🔔</span><span>Notifications & Backup</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('settings', event)"><span>⚙️</span><span>System</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('statistics', event)"><span>📈</span><span>Statistics</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('league-records', event)"><span>📖</span><span>History Editor</span></button>
-          <button id="admin-profiles-tab" class="admin-side-btn" onclick="switchAdminTab('profiles', event)"><span>🪪</span><span>Golfer Profiles</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('awards', event)"><span>🏅</span><span>Awards</span></button>
-          <button class="admin-side-btn" onclick="switchAdminTab('log', event)"><span>📊</span><span>Activity</span></button>
-        </div>
-
+      <div class="admin-control-shell rtg-shell">
         <div class="admin-main-panel">
-
           <div id="admin-dashboard" class="admin-panel active">
-            <div class="admin-panel-header">
-              <div>
-                <h2>Command Center</h2>
-                <p>Run today's Money Game from one place. Choose a module below or use the permanent sidebar.</p>
+            <div class="rtg-status" id="rtg-status">
+              <div class="rtg-status-top">
+                <div><small>Registration</small><div class="rtg-big" id="rtg-reg-state">--</div></div>
+                <span class="rtg-pill" id="rtg-reg-mode">Automatic</span>
               </div>
-            </div>
-
-            <div class="approval-note">
-              <div class="title">🛠️ Today's Event Health</div>
-              <div id="admin-dashboard-stage">Loading current game stage...</div>
-            </div>
-
-            <div class="admin-command-health">
-              <div class="admin-health-card"><strong id="command-approved-count">0</strong><small>Approved</small></div>
-              <div class="admin-health-card"><strong id="command-pending-count">0</strong><small>Pending</small></div>
-              <div class="admin-health-card"><strong id="command-team-count">0</strong><small>Teams</small></div>
-            </div>
-
-            <div class="intel-status-card">
-              <div class="intel-status-top">
-                <div>
-                  <span class="intel-stage-pill" id="intel-stage-pill">Loading stage…</span>
-                  <h3 id="intel-stage-title">Today’s Event</h3>
-                  <p id="intel-stage-subtitle">Reading registrations, teams, and submissions.</p>
-                </div>
-                <div class="intel-clock"><strong id="intel-stage-clock">--</strong><small id="intel-stage-clock-label">Status</small></div>
+              <div class="rtg-reg-line" id="rtg-reg-line">Checking the schedule…</div>
+              <div class="rtg-sched" id="rtg-sched-line">📅 Loading the weekly times…</div>
+              <button class="btn rtg-set-times" type="button" onclick="MGCRunGame.setTimes()">⏰ Set times</button>
+              <div class="rtg-stats">
+                <div><strong id="command-approved-count">0</strong><small>Approved</small></div>
+                <div><strong id="command-pending-count">0</strong><small>Waiting</small></div>
+                <div><strong id="intel-teams-submitted">0 / 0</strong><small>Teams in</small></div>
               </div>
-              <div class="intel-progress"><span id="intel-progress-bar"></span></div>
-              <div class="muted" id="intel-progress-label" style="font-weight:850;">Preparing event progress…</div>
-              <div class="intel-next" id="intel-next-action">Next action will appear here.</div>
+              <div class="rtg-next" id="intel-next-action">Next action will appear here.</div>
             </div>
-
-            <div class="intel-grid">
-              <div class="intel-card"><span class="intel-icon">👑</span><strong id="intel-captains-ready">0 / 0</strong><small>Captains assigned</small></div>
-              <div class="intel-card"><span class="intel-icon">👥</span><strong id="intel-players-assigned">0 / 0</strong><small>Approved players on teams</small></div>
-              <div class="intel-card"><span class="intel-icon">🏁</span><strong id="intel-teams-submitted">0 / 0</strong><small>Teams submitted</small></div>
-              <div class="intel-card"><span class="intel-icon">📢</span><strong id="intel-active-announcements">0</strong><small>Active announcements</small></div>
+            <div class="rtg-grp">Game day</div>
+            <div class="rtg-grid">
+              <button type="button" class="rtg-tile" onclick="MGCRunGame.go('registration')"><span class="rtg-ic">🔓</span><b>Registration</b><small id="rtg-tile-reg">Open or close</small></button>
+              <button type="button" class="rtg-tile" onclick="MGCRunGame.go('players')"><span class="rtg-ic">👥</span><b>Players</b><small>Approve, add, remove</small><span class="rtg-badge" id="rtg-badge-pending" style="display:none"></span></button>
+              <button type="button" class="rtg-tile" onclick="MGCRunGame.go('teams')"><span class="rtg-ic">🚩</span><b>Teams &amp; Captains</b><small>Team count, picking, captains</small></button>
+              <button type="button" class="rtg-tile" onclick="MGCRunGame.go('scores')"><span class="rtg-ic">🏆</span><b>Fix a Score</b><small>Correct a hole score</small></button>
+              <button type="button" class="rtg-tile" onclick="MGCRunGame.go('announcements')"><span class="rtg-ic">📢</span><b>Announcements</b><small>Post a message to everyone</small></button>
+              <button type="button" class="rtg-tile rtg-gold" onclick="MGCRunGame.go('finalize')"><span class="rtg-ic">🏁</span><b>Finalize Round</b><small>Post results to league history</small></button>
             </div>
-
-            <div class="section-title">System Health</div>
-            <div class="intel-health">
-              <div class="health-item"><span class="health-dot" id="health-supabase-dot"></span><div><strong>Supabase</strong><small id="health-supabase-text">Checking…</small></div></div>
-              <div class="health-item"><span class="health-dot" id="health-notifications-dot"></span><div><strong>Notifications</strong><small id="health-notifications-text">Checking…</small></div></div>
-              <div class="health-item"><span class="health-dot" id="health-weather-dot"></span><div><strong>Weather</strong><small id="health-weather-text">Checking…</small></div></div>
-              <div class="health-item"><span class="health-dot" id="health-backup-dot"></span><div><strong>Backup</strong><small id="health-backup-text">Checking…</small></div></div>
+            <div class="rtg-grp">Set up <small>now and then</small></div>
+            <div class="rtg-grid">
+              <button type="button" class="rtg-tile" onclick="MGCRunGame.go('settings')"><span class="rtg-ic">📅</span><b>Weekly Schedule</b><small>Days, open time, golf start</small></button>
+              <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('awards')"><span class="rtg-ic">🏅</span><b>Awards</b><small>Special awards</small></button>
+              <button type="button" id="admin-profiles-tab" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('profiles')"><span class="rtg-ic">🪪</span><b>Golfer Profiles</b><small>Who signed in</small></button>
+              <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('league-records')"><span class="rtg-ic">📖</span><b>History Editor</b><small>Past rounds</small></button>
+              <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('statistics')"><span class="rtg-ic">📈</span><b>Statistics</b><small>Averages and rounds</small></button>
+              <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('log')"><span class="rtg-ic">🕘</span><b>Activity Log</b><small>What happened today</small></button>
             </div>
-
-
-            <div class="admin-section" id="admin-finalize-round-card" style="border-color:rgba(245,158,11,.32);background:linear-gradient(180deg,rgba(42,31,10,.62),rgba(15,23,42,.82));">
-              <div class="players-header" style="margin-bottom:10px;">
-                <h3>🏁 Finalize Round</h3>
-                <span class="players-count" id="admin-finalize-status-badge">Waiting</span>
-              </div>
-              <p class="muted" id="admin-finalize-status-text" style="font-weight:800;line-height:1.45;margin-bottom:12px;">
-                Finalize becomes available after every active team submits its official final score.
-              </p>
-              <button class="btn btn-warning" id="admin-finalize-round-btn" onclick="finalizeRoundToLeague()" disabled>
-                🏁 Finalize & Post to League
-              </button>
-              <div class="muted" style="font-size:12px;font-weight:800;line-height:1.4;">
-                This posts the exact final results already shown in Money Game Central to permanent league history. It does not recalculate the scoring engine.
-              </div>
-            </div>
-
-            <div class="admin-command-grid">
-              <button class="admin-command-card" onclick="switchAdminTab('players')"><span class="admin-command-icon">👥</span><strong>Players</strong><small>Approve registrations, assign captains, remove duplicates, and manage QR access.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('teams')"><span class="admin-command-icon">🚩</span><strong>Teams</strong><small>Control auto/manual team count and manage today’s team assignments.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('announcements')"><span class="admin-command-icon">📢</span><strong>Announcements</strong><small>Post updates that appear on the dashboard and notify connected devices.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('scores')"><span class="admin-command-icon">🏆</span><strong>Score Control</strong><small>Correct saved scores without changing the Best 3 scoring engine.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('tools')"><span class="admin-command-icon">🔔</span><strong>Notifications & Backup</strong><small>Diagnostics, test alerts, backups, restore tools, and safe cleanup controls.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('settings')"><span class="admin-command-icon">⚙️</span><strong>System</strong><small>Registration times and the manual open/close control.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('statistics')"><span class="admin-command-icon">📈</span><strong>Statistics</strong><small>Player averages, rounds, best scores, recent form, and today's team snapshot.</small></button>
-              <button class="admin-command-card" onclick="switchAdminTab('awards')"><span class="admin-command-icon">🏅</span><strong>Awards</strong><small>Add special awards for players. The Trophy Room remains the player-facing display.</small></button>
+            <div class="rtg-grp">Tools <small>careful</small></div>
+            <div class="rtg-grid">
+              <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('alerts')"><span class="rtg-ic">🔔</span><b>Notifications</b><small>Test alerts and system check</small></button>
+              <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('backup')"><span class="rtg-ic">💾</span><b>Backup &amp; Restore</b><small>Save or restore the game</small></button>
+              <button type="button" class="rtg-tile rtg-quiet rtg-danger rtg-wide" onclick="MGCRunGame.go('cleanup')"><span class="rtg-ic">⚠️</span><b>Cleanup &amp; Reset</b><small>Clear data, start a new day</small></button>
             </div>
           </div>
 
+          <div id="admin-registration" class="admin-panel">
+            <div class="admin-section" id="rtg-registration-card"></div>
+            <div id="mgc-admin-registration"></div>
+            <button class="btn btn-secondary" type="button" onclick="MGCRunGame.setTimes()">⏰ Change the times</button>
+          </div>
+
           <div id="admin-players" class="admin-panel">
-            <div class="admin-panel-header">
-              <div>
-                <h2>Manage Players</h2>
-                <p>Approve players, decline players, and control who is a captain.</p>
-              </div>
-            </div>
 
             <div class="approval-note">
               <div class="title">✅ Approval Always Available</div>
               <div>You can approve or decline players anytime, even while registration is open.</div>
             </div>
 
+            <div class="section-title">⏳ Pending Players</div>
+            <div id="pending-players-list"></div>
 
+            <div class="section-title">✅ Approved Players / Captains</div>
+            <div class="admin-direct-assignment-note">
+              Admin shortcut: assign any approved player directly to a team and optionally make them captain. This bypasses the captain draft when needed. After Admin submits the teams, the captain's registered device gets the same Live Scorecard access.
+            </div>
+            <div id="approved-no-team-list"></div>
 
-            <div class="section-title">🚩 Today's Team Count</div>
+<details class="rtg-fold"><summary>➕ Add Player Manually</summary>
+            <div class="admin-section">
+              <p class="muted" style="font-weight:800;line-height:1.45;margin-bottom:12px;">
+                Emergency option for a late arrival or registration problem. Manually added players are approved immediately and use the same live scoring and final results as everyone else.
+              </p>
+              <div class="form-group">
+                <label>Player Name</label>
+                <input type="text" id="admin-manual-player-name" placeholder="Enter player name" autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label>Team <span class="muted">(optional)</span></label>
+                <select id="admin-manual-player-team">
+                  <option value="">No team yet</option>
+                </select>
+              </div>
+              <label style="display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-weight:900;">
+                <input type="checkbox" id="admin-manual-player-captain" style="width:20px;height:20px;">
+                Make this player captain of the selected team
+              </label>
+              <button class="btn btn-primary" onclick="adminAddPlayerManual()">➕ Add Approved Player</button>
+              <div id="admin-manual-player-status" class="muted" style="font-weight:800;margin-top:6px;">Ready.</div>
+            </div>
+</details>
+
+<details class="rtg-fold"><summary>🗑 Remove a Player</summary>
+            <div class="admin-section">
+              <h3 style="margin-bottom:10px;">👥 Player Management</h3>
+              <p class="muted" style="margin-bottom:12px;">Delete one player if someone registered twice, typed the wrong name, or backed out.</p>
+
+              <div class="form-group">
+                <label>Select Player</label>
+                <select id="system-delete-player-select">
+                  <option value="">-- Select Player --</option>
+                </select>
+              </div>
+
+              <button class="btn btn-warning" onclick="deleteSelectedPlayer()">Delete Selected Player</button>
+            </div>
+</details>
+
+</div>
+
+          <div id="admin-teams" class="admin-panel">
+
+            <div id="mgc-admin-captains"></div>
+
+<details class="rtg-fold"><summary>🏌️ Team Mode</summary>
+            <div class="approval-note" style="background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.24);">
+              <div class="title">🚩 Team Control</div>
+              <div>Use this if teams need adjusted or something was assigned wrong.</div>
+            </div>
+
+            <div class="admin-section">
+              <div class="form-group">
+                <label>🏌️ Team Mode</label>
+                <select id="team-mode" onchange="updateTeamMode()">
+                  <option value="auto">Auto (1 Team per 4 Players)</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </div>
+
+              <div id="manual-team-selector" class="form-group" style="display:none; margin-top:12px;">
+                <label>Manual Team Count</label>
+                <select id="num-teams" onchange="updateNumTeams()">
+                  <option value="1">1 Team</option>
+                  <option value="2">2 Teams</option>
+                  <option value="3">3 Teams</option>
+                  <option value="4" selected>4 Teams</option>
+                  <option value="5">5 Teams</option>
+                  <option value="6">6 Teams</option>
+                  <option value="7">7 Teams</option>
+                  <option value="8">8 Teams</option>
+                </select>
+              </div>
+
+              <div class="muted" id="team-mode-summary" style="font-weight:800;margin:8px 0 12px;line-height:1.35;">
+                Auto mode is active. Team count is based on approved players.
+              </div>
+
+              <button class="btn btn-primary" onclick="submitNumTeams()">Save Team Settings</button>
+            </div>
+</details>
+
+<details class="rtg-fold"><summary>🚩 Today's Team Count</summary>
             <div class="admin-section">
               <div class="players-header" style="margin-bottom:10px;">
                 <h3>Auto by Default</h3>
@@ -3941,9 +3973,9 @@
               <button class="btn btn-secondary" style="margin-top:10px;" onclick="adminRestoreAutoTeamCount()">↩ Use Default Auto Team Count</button>
               <div id="admin-player-team-count-status" class="muted" style="font-weight:850;margin-top:6px;"></div>
             </div>
+</details>
 
-
-            <div class="section-title">🐍 Captain Picking Order</div>
+<details class="rtg-fold"><summary>🐍 Captain Picking Order</summary>
             <div class="admin-section">
               <div class="players-header" style="margin-bottom:10px;">
                 <h3>Shared Draft Order</h3>
@@ -3993,40 +4025,18 @@
                 <div id="admin-draft-preview" class="muted" style="font-weight:850;line-height:1.55;">Loading...</div>
               </div>
             </div>
+</details>
 
-            <div class="section-title">➕ Add Player Manually</div>
-            <div class="admin-section">
-              <p class="muted" style="font-weight:800;line-height:1.45;margin-bottom:12px;">
-                Emergency option for a late arrival or registration problem. Manually added players are approved immediately and use the same live scoring and final results as everyone else.
-              </p>
-              <div class="form-group">
-                <label>Player Name</label>
-                <input type="text" id="admin-manual-player-name" placeholder="Enter player name" autocomplete="off">
-              </div>
-              <div class="form-group">
-                <label>Team <span class="muted">(optional)</span></label>
-                <select id="admin-manual-player-team">
-                  <option value="">No team yet</option>
-                </select>
-              </div>
-              <label style="display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-weight:900;">
-                <input type="checkbox" id="admin-manual-player-captain" style="width:20px;height:20px;">
-                Make this player captain of the selected team
-              </label>
-              <button class="btn btn-primary" onclick="adminAddPlayerManual()">➕ Add Approved Player</button>
-              <div id="admin-manual-player-status" class="muted" style="font-weight:800;margin-top:6px;">Ready.</div>
-            </div>
+            <div id="admin-draft-clock"></div>
+            <div class="section-title">Players Waiting for Team</div>
+            <div id="team-assignment-list"></div>
 
-            <div class="section-title">⏳ Pending Players</div>
-            <div id="pending-players-list"></div>
+            <button class="btn btn-primary" onclick="submitTeams()">Submit Teams</button>
 
-            <div class="section-title">✅ Approved Players / Captains</div>
-            <div class="admin-direct-assignment-note">
-              Admin shortcut: assign any approved player directly to a team and optionally make them captain. This bypasses the captain draft when needed. After Admin submits the teams, the captain's registered device gets the same Live Scorecard access.
-            </div>
-            <div id="approved-no-team-list"></div>
+            <div class="section-title">Teams</div>
+            <div id="teams-container"></div>
 
-            <div class="section-title">📱 Captain QR Access</div>
+<details class="rtg-fold"><summary>📱 Captain QR Access</summary>
             <div class="admin-section">
               <p class="muted" style="margin-bottom:12px;font-weight:800;">
                 After assigning captains below, tap a captain card to show their QR. Scanning it unlocks only the Captains Only page for today — not the Admin page.
@@ -4035,7 +4045,107 @@
               <div id="captain-qr-list"></div>
               <div id="captain-qr-display" class="captain-qr-box"></div>
             </div>
-          </div>
+</details>
+
+</div>
+
+          <div id="admin-finalize" class="admin-panel">
+
+            <div class="admin-section" id="admin-finalize-round-card" style="border-color:rgba(245,158,11,.32);background:linear-gradient(180deg,rgba(42,31,10,.62),rgba(15,23,42,.82));">
+              <div class="players-header" style="margin-bottom:10px;">
+                <h3>🏁 Finalize Round</h3>
+                <span class="players-count" id="admin-finalize-status-badge">Waiting</span>
+              </div>
+              <p class="muted" id="admin-finalize-status-text" style="font-weight:800;line-height:1.45;margin-bottom:12px;">
+                Finalize becomes available after every active team submits its official final score.
+              </p>
+              <button class="btn btn-warning" id="admin-finalize-round-btn" onclick="finalizeRoundToLeague()" disabled>
+                🏁 Finalize & Post to League
+              </button>
+              <div class="muted" style="font-size:12px;font-weight:800;line-height:1.4;">
+                This posts the exact final results already shown in Money Game Central to permanent league history. It does not recalculate the scoring engine.
+              </div>
+            </div>
+
+            <div class="admin-section">
+              <h3 style="margin-bottom:10px;">🏆 Money Game Central</h3>
+              <p class="muted" style="margin-bottom:12px;">Results now unlock automatically by team. A team sees submitted results only after that team submits its official final score.</p>
+              <div class="muted" id="final-standings-status" style="font-weight:800;margin-top:8px;line-height:1.35;">Team-finished unlock is active.</div>
+            </div>
+
+</div>
+
+          <div id="admin-alerts" class="admin-panel">
+
+            <div class="section-title">System Health</div>
+            <div class="intel-health">
+              <div class="health-item"><span class="health-dot" id="health-supabase-dot"></span><div><strong>Supabase</strong><small id="health-supabase-text">Checking…</small></div></div>
+              <div class="health-item"><span class="health-dot" id="health-notifications-dot"></span><div><strong>Notifications</strong><small id="health-notifications-text">Checking…</small></div></div>
+              <div class="health-item"><span class="health-dot" id="health-weather-dot"></span><div><strong>Weather</strong><small id="health-weather-text">Checking…</small></div></div>
+              <div class="health-item"><span class="health-dot" id="health-backup-dot"></span><div><strong>Backup</strong><small id="health-backup-text">Checking…</small></div></div>
+            </div>
+
+            <div class="admin-section">
+              <h3 style="margin-bottom:10px;">🔔 Notification Tools</h3>
+              <p class="muted" style="margin-bottom:12px;">Send a test notification to this Admin device and any other Admin device listening in real time.</p>
+              <button class="btn btn-secondary" onclick="testAdminNotification()">🔔 Send Test Notification</button>
+            </div>
+
+            <div class="admin-section">
+              <h3 style="margin-bottom:10px;">🧪 Notification Debug Panel</h3>
+              <p class="muted" style="margin-bottom:12px;">Use this if notifications do not show on every device. It checks the database, realtime channel, polling backup, and local bell state.</p>
+              <button class="btn btn-primary" onclick="runNotificationDiagnostics()">Run Notification Diagnostics</button>
+              <button class="btn btn-secondary" onclick="testRealtimeOnlyNotification()">Insert Test DB Notification</button>
+              <div class="debug-grid">
+                <div class="debug-cell"><small>Database Table</small><div id="debug-db-status">Not checked</div></div>
+                <div class="debug-cell"><small>Realtime Channel</small><div id="debug-realtime-status">Not checked</div></div>
+                <div class="debug-cell"><small>Polling Backup</small><div id="debug-polling-status">Not checked</div></div>
+                <div class="debug-cell"><small>Admin Device</small><div id="debug-admin-status">Not checked</div></div>
+                <div class="debug-cell"><small>Unread Count</small><div id="debug-unread-count">Not checked</div></div>
+                <div class="debug-cell"><small>Last Notification</small><div id="debug-last-notification">Not checked</div></div>
+                <div class="debug-cell"><small>Device ID</small><div class="debug-code" id="debug-device-id">Not checked</div></div>
+                <div class="debug-cell"><small>Last Error</small><div class="debug-code" id="debug-last-error">None</div></div>
+              </div>
+            </div>
+
+</div>
+
+          <div id="admin-backup" class="admin-panel">
+
+            <div class="admin-section">
+              <h3 style="margin-bottom:10px;">💾 Backup & Restore</h3>
+              <p class="muted" style="margin-bottom:12px;">Save today's full game, restore from a backup file, or recover the last auto-save.</p>
+
+              <button class="btn btn-primary" onclick="exportBackup()">💾 Export Backup</button>
+
+              <input type="file" id="restore-backup-file" accept="application/json,.json" style="display:none;" onchange="restoreBackupFromFile(event)">
+              <button class="btn btn-secondary" onclick="document.getElementById('restore-backup-file').click()">📂 Restore Backup</button>
+
+              <select id="auto-backup-select" class="form-group" style="width:100%;margin:8px 0;padding:12px;border-radius:12px;background:#142232;color:#f8fafc;border:1px solid rgba(148,163,184,.28);">
+                <option value="">Latest auto-save</option>
+              </select>
+
+              <button class="btn btn-warning" onclick="restoreLastAutoBackup()">↩️ Restore Selected Auto Save</button>
+
+              <div class="muted" id="backup-status" style="font-weight:800;margin-top:8px;line-height:1.35;">No restore action running.</div>
+            </div>
+
+</div>
+
+          <div id="admin-cleanup" class="admin-panel">
+
+            <div class="admin-section admin-danger-zone">
+              <h3 style="margin-bottom:10px;">⚠️ Danger Zone</h3>
+              <p class="muted" style="margin-bottom:12px;">Use these carefully. These are for cleanup when something gets messed up.</p>
+
+              <button class="btn btn-warning" onclick="clearPendingPlayers()">Clear Pending Players</button>
+              <button class="btn btn-danger" onclick="clearAllPlayers()">Clear All Players</button>
+              <button class="btn btn-warning" onclick="clearAllTeams()">Clear Teams</button>
+              <button class="btn btn-warning" onclick="clearAllScores()">Clear Scores</button>
+              <button class="btn btn-danger" onclick="startNewDay()">Start New Day</button>
+            </div>
+
+</div>
 
           <div id="admin-announcements" class="admin-panel">
             <div class="admin-panel-header">
@@ -4093,61 +4203,6 @@
               <div class="section-title">Expired Announcements</div>
               <div id="admin-expired-announcements-list"></div>
             </div>
-          </div>
-
-          <div id="admin-teams" class="admin-panel">
-            <div class="admin-panel-header">
-              <div>
-                <h2>Team Management</h2>
-                <p>Set the number of teams, move players, change captains, and fix team assignments.</p>
-              </div>
-            </div>
-
-            <div id="mgc-admin-captains"></div>
-
-            <div class="approval-note" style="background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.24);">
-              <div class="title">🚩 Team Control</div>
-              <div>Use this if teams need adjusted or something was assigned wrong.</div>
-            </div>
-
-            <div class="admin-section">
-              <div class="form-group">
-                <label>🏌️ Team Mode</label>
-                <select id="team-mode" onchange="updateTeamMode()">
-                  <option value="auto">Auto (1 Team per 4 Players)</option>
-                  <option value="manual">Manual</option>
-                </select>
-              </div>
-
-              <div id="manual-team-selector" class="form-group" style="display:none; margin-top:12px;">
-                <label>Manual Team Count</label>
-                <select id="num-teams" onchange="updateNumTeams()">
-                  <option value="1">1 Team</option>
-                  <option value="2">2 Teams</option>
-                  <option value="3">3 Teams</option>
-                  <option value="4" selected>4 Teams</option>
-                  <option value="5">5 Teams</option>
-                  <option value="6">6 Teams</option>
-                  <option value="7">7 Teams</option>
-                  <option value="8">8 Teams</option>
-                </select>
-              </div>
-
-              <div class="muted" id="team-mode-summary" style="font-weight:800;margin:8px 0 12px;line-height:1.35;">
-                Auto mode is active. Team count is based on approved players.
-              </div>
-
-              <button class="btn btn-primary" onclick="submitNumTeams()">Save Team Settings</button>
-            </div>
-
-            <div id="admin-draft-clock"></div>
-            <div class="section-title">Players Waiting for Team</div>
-            <div id="team-assignment-list"></div>
-
-            <button class="btn btn-primary" onclick="submitTeams()">Submit Teams</button>
-
-            <div class="section-title">Teams</div>
-            <div id="teams-container"></div>
           </div>
 
           <div id="admin-scores" class="admin-panel">
@@ -4251,88 +4306,6 @@
                 <label>⏰ Registration Closes At</label>
                 <input type="time" id="cutoff-time" value="09:30">
               </div>
-              <div id="mgc-admin-registration"></div>
-            </div>
-          </div>
-
-          <div id="admin-tools" class="admin-panel">
-            <div class="admin-panel-header">
-              <div>
-                <h2>System Tools</h2>
-                <p>Backup, restore, and cleanup tools for when something gets messed up.</p>
-              </div>
-            </div>
-
-            <div class="admin-section">
-              <h3 style="margin-bottom:10px;">🏆 Money Game Central</h3>
-              <p class="muted" style="margin-bottom:12px;">Results now unlock automatically by team. A team sees submitted results only after that team submits its official final score.</p>
-              <div class="muted" id="final-standings-status" style="font-weight:800;margin-top:8px;line-height:1.35;">Team-finished unlock is active.</div>
-            </div>
-
-            <div class="admin-section">
-              <h3 style="margin-bottom:10px;">💾 Backup & Restore</h3>
-              <p class="muted" style="margin-bottom:12px;">Save today's full game, restore from a backup file, or recover the last auto-save.</p>
-
-              <button class="btn btn-primary" onclick="exportBackup()">💾 Export Backup</button>
-
-              <input type="file" id="restore-backup-file" accept="application/json,.json" style="display:none;" onchange="restoreBackupFromFile(event)">
-              <button class="btn btn-secondary" onclick="document.getElementById('restore-backup-file').click()">📂 Restore Backup</button>
-
-              <select id="auto-backup-select" class="form-group" style="width:100%;margin:8px 0;padding:12px;border-radius:12px;background:#142232;color:#f8fafc;border:1px solid rgba(148,163,184,.28);">
-                <option value="">Latest auto-save</option>
-              </select>
-
-              <button class="btn btn-warning" onclick="restoreLastAutoBackup()">↩️ Restore Selected Auto Save</button>
-
-              <div class="muted" id="backup-status" style="font-weight:800;margin-top:8px;line-height:1.35;">No restore action running.</div>
-            </div>
-
-            <div class="admin-section">
-              <h3 style="margin-bottom:10px;">🔔 Notification Tools</h3>
-              <p class="muted" style="margin-bottom:12px;">Send a test notification to this Admin device and any other Admin device listening in real time.</p>
-              <button class="btn btn-secondary" onclick="testAdminNotification()">🔔 Send Test Notification</button>
-            </div>
-
-            <div class="admin-section">
-              <h3 style="margin-bottom:10px;">🧪 Notification Debug Panel</h3>
-              <p class="muted" style="margin-bottom:12px;">Use this if notifications do not show on every device. It checks the database, realtime channel, polling backup, and local bell state.</p>
-              <button class="btn btn-primary" onclick="runNotificationDiagnostics()">Run Notification Diagnostics</button>
-              <button class="btn btn-secondary" onclick="testRealtimeOnlyNotification()">Insert Test DB Notification</button>
-              <div class="debug-grid">
-                <div class="debug-cell"><small>Database Table</small><div id="debug-db-status">Not checked</div></div>
-                <div class="debug-cell"><small>Realtime Channel</small><div id="debug-realtime-status">Not checked</div></div>
-                <div class="debug-cell"><small>Polling Backup</small><div id="debug-polling-status">Not checked</div></div>
-                <div class="debug-cell"><small>Admin Device</small><div id="debug-admin-status">Not checked</div></div>
-                <div class="debug-cell"><small>Unread Count</small><div id="debug-unread-count">Not checked</div></div>
-                <div class="debug-cell"><small>Last Notification</small><div id="debug-last-notification">Not checked</div></div>
-                <div class="debug-cell"><small>Device ID</small><div class="debug-code" id="debug-device-id">Not checked</div></div>
-                <div class="debug-cell"><small>Last Error</small><div class="debug-code" id="debug-last-error">None</div></div>
-              </div>
-            </div>
-
-            <div class="admin-section">
-              <h3 style="margin-bottom:10px;">👥 Player Management</h3>
-              <p class="muted" style="margin-bottom:12px;">Delete one player if someone registered twice, typed the wrong name, or backed out.</p>
-
-              <div class="form-group">
-                <label>Select Player</label>
-                <select id="system-delete-player-select">
-                  <option value="">-- Select Player --</option>
-                </select>
-              </div>
-
-              <button class="btn btn-warning" onclick="deleteSelectedPlayer()">Delete Selected Player</button>
-            </div>
-
-            <div class="admin-section admin-danger-zone">
-              <h3 style="margin-bottom:10px;">⚠️ Danger Zone</h3>
-              <p class="muted" style="margin-bottom:12px;">Use these carefully. These are for cleanup when something gets messed up.</p>
-
-              <button class="btn btn-warning" onclick="clearPendingPlayers()">Clear Pending Players</button>
-              <button class="btn btn-danger" onclick="clearAllPlayers()">Clear All Players</button>
-              <button class="btn btn-warning" onclick="clearAllTeams()">Clear Teams</button>
-              <button class="btn btn-warning" onclick="clearAllScores()">Clear Scores</button>
-              <button class="btn btn-danger" onclick="startNewDay()">Start New Day</button>
             </div>
           </div>
 
@@ -4446,6 +4419,14 @@
       </div>
 
       <button class="btn logout-soft" style="margin-top:14px;" onclick="logout()">← Log Out</button>
+
+      <nav id="rtg-nav" class="rtg-nav" aria-label="Run the Game">
+        <button type="button" class="rtg-nav-btn" data-rtg-nav="dashboard" onclick="MGCRunGame.go('dashboard')"><span class="rtg-nav-ic" aria-hidden="true">🏠</span><span>Home</span></button>
+        <button type="button" class="rtg-nav-btn" data-rtg-nav="registration" onclick="MGCRunGame.go('registration')"><span class="rtg-nav-ic" aria-hidden="true">🔓</span><span>Registration</span></button>
+        <button type="button" class="rtg-nav-btn" data-rtg-nav="players" onclick="MGCRunGame.go('players')"><span class="rtg-nav-ic" aria-hidden="true">👥</span><span>Players</span></button>
+        <button type="button" class="rtg-nav-btn" data-rtg-nav="teams" onclick="MGCRunGame.go('teams')"><span class="rtg-nav-ic" aria-hidden="true">🚩</span><span>Teams</span></button>
+        <button type="button" class="rtg-nav-btn" data-rtg-nav="settings" onclick="MGCRunGame.go('settings')"><span class="rtg-nav-ic" aria-hidden="true">📅</span><span>Schedule</span></button>
+      </nav>
     </div>
   <script>
     // ======================================================
@@ -8364,7 +8345,7 @@ function getEventEngineSnapshot() {
   let stage = 'REGISTRATION_CLOSED';
   let pill = '🔒 Registration Closed';
   let title = 'Registration <span>Closed</span>';
-  let subtitle = 'Registration is closed. Admin can reopen it from Settings, or return it to the automatic schedule.';
+  let subtitle = 'Registration is closed. Admin can reopen it from Run the Game, or return it to the automatic schedule.';
   let clock = 'Closed';
   let nextAction = 'Admin can reopen registration or begin team setup.';
 
@@ -10749,6 +10730,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
 
     function adminLogin(){
       if(document.getElementById('admin-password').value === ADMIN_PASSWORD){
+        if(window.MGCRunGame) MGCRunGame.resetHome();
         showView('view-admin-dashboard');
         enableAdminNotifications();
         updateAdminMiniStats();
@@ -12243,6 +12225,7 @@ async function toggleCaptain(id, makeCaptain) {
       setText('admin-mini-pending', pending);
       setText('admin-mini-captains', captains);
       updateNotificationBadge();
+      if (window.MGCRunGame) MGCRunGame.refresh();
     }
 
     function setHealthIndicator(name, state, text) {
@@ -12444,6 +12427,7 @@ async function toggleCaptain(id, makeCaptain) {
       setHealthIndicator('weather', weatherReady ? 'good' : 'warn', weatherReady ? `Live ${weatherText}` : 'Waiting for weather');
       const backup = getLatestBackupHealth();
       setHealthIndicator('backup', backup.state, backup.text);
+      if (window.MGCRunGame) MGCRunGame.refresh();
     }
 
     function switchAdminTab(t, ev){
@@ -12463,17 +12447,21 @@ async function toggleCaptain(id, makeCaptain) {
 
       updateAdminMiniStats();
       if(t==='dashboard') renderAdminCommandDashboard();
-      if(t==='players') renderAdminPlayers();
+      if(t==='players' || t==='teams') renderAdminPlayers();
       if(t==='announcements') renderAdminAnnouncements();
       if(t==='teams') renderAdminTeams();
       if(t==='scores') { updateSettingsView(); renderScoreManagement(); }
       if(t==='settings') updateSettingsView();
-      if(t==='tools') renderSystemTools();
+      if(t==='registration') { updateSettingsView(); if(window.MGCRegistration) MGCRegistration.render(); }
+      if(t==='finalize') { renderAdminCommandDashboard(); renderSystemTools(); }
+      if(t==='alerts') { renderAdminCommandDashboard(); renderSystemTools(); }
+      if(t==='tools'||t==='backup'||t==='cleanup') renderSystemTools();
       if(t==='statistics') loadStatisticsModule();
       if(t==='league-records') loadAdminLeagueRecords();
       if(t==='awards') renderAdminAwards();
       if(t==='profiles' && window.MGCAccounts) MGCAccounts.renderAdminProfiles();
       if(t==='teams' && window.MGCCaptains) MGCCaptains.refresh();
+      if(window.MGCRunGame) MGCRunGame.sync(t);
     }
 
     function logout(){ showView('view-home'); }
@@ -12819,6 +12807,7 @@ async function resetDailyGameIfNeeded() {
 <script src="mgc-nav.js"></script>
 <script src="mgc-push-config.js"></script>
 <script src="mgc-notify.js"></script>
+<script src="mgc-rungame.js"></script>
 <script src="mgc-history.js"></script>
 </body>
 </html>

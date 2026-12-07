@@ -17,7 +17,7 @@
   const MAIN = [['home', '🏠', 'Home'], ['myteam', '⛳', 'My Team'], ['money', '🏆', 'Money Game'], ['season', '🏅', 'Season']];
   const EXTRA = [['League', [['profile', '👤', 'My Profile'], ['playersearch', '🔎', 'Player Search'],
     ['hall', '🏛️', 'Hall of Fame'], ['trophies', '🏆', 'Trophy Room'], ['stats', '📊', 'Statistics']]],
-    ['Club', [['notifications', '🔔', 'Notifications'], ['admin', '🔒', 'Admin']]]];
+    ['Club', [['notifications', '🔔', 'Notifications'], ['admin', '🔒', 'Run Game']]]];
 
   const btn = ([key, icon, label]) =>
     `<button type="button" class="mgc-nav-btn" data-nav="${key}"><span class="mgc-nav-ic" aria-hidden="true">${icon}</span><span>${label}</span></button>`;

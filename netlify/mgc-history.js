@@ -64,11 +64,27 @@
   function adminTab() {
     const d = doc();
     if (!d) return null;
+    // Run the Game: the showing panel is the current admin screen.
+    const panel = d.querySelector('#view-admin-dashboard .admin-panel.active');
+    if (panel && panel.id) return String(panel.id).replace(/^admin-/, '');
+    // Older sidebar layout.
     const btn = d.querySelector('.admin-side-btn.active');
     if (!btn) return null;
     const click = btn.getAttribute('onclick') || '';
     const m = click.match(/switchAdminTab\('([^']+)'/);
     return m ? m[1] : null;
+  }
+  // The weekly-schedule editor (time wheels) counts as one Back step, like the old time picker.
+  function schedEditing() {
+    const S = root.MGCScheduler;
+    return !!(S && S._mem && S._mem.edit);
+  }
+  function closeSchedEdit() {
+    const S = root.MGCScheduler;
+    if (S && S._mem && S._mem.edit) {
+      S._mem.edit = null;
+      if (typeof S.renderAdmin === 'function') S.renderAdmin();
+    }
   }
 
   function snapshot() {
@@ -77,14 +93,16 @@
       menu: menuOpen(),
       notify: notifyOpen(),
       picker: pickerOpen(),
-      adminTab: adminTab()
+      adminTab: adminTab(),
+      schedEdit: schedEditing()
     };
   }
 
   function sameState(a, b) {
     if (!a || !b) return false;
     return a.view === b.view && !!a.menu === !!b.menu && !!a.notify === !!b.notify &&
-      !!a.picker === !!b.picker && (a.adminTab || null) === (b.adminTab || null);
+      !!a.picker === !!b.picker && (a.adminTab || null) === (b.adminTab || null) &&
+      !!a.schedEdit === !!b.schedEdit;
   }
 
   function isAuthHash(hash) {
@@ -147,6 +165,7 @@
       if (!state.picker && pickerOpen() && root.MGCScheduler && typeof root.MGCScheduler.closePicker === 'function') {
         root.MGCScheduler.closePicker();
       }
+      if (!state.schedEdit) closeSchedEdit();
       if (state.view && state.view !== currentView() && typeof orig.showView === 'function') {
         const el = doc() && doc().getElementById(state.view);
         if (el) {
@@ -170,7 +189,7 @@
     const cur = recorded();
     if (cur && sameState(cur, s) && mode !== 'replace') return;
     // Opening from Home should push; staying on Home with no overlays should not grow the stack.
-    if (mode !== 'replace' && s.view === 'view-home' && !s.menu && !s.notify && !s.picker && (!cur || (cur.view === 'view-home' && !cur.menu && !cur.notify && !cur.picker))) {
+    if (mode !== 'replace' && s.view === 'view-home' && !s.menu && !s.notify && !s.picker && !s.schedEdit && (!cur || (cur.view === 'view-home' && !cur.menu && !cur.notify && !cur.picker && !cur.schedEdit))) {
       try { root.history.replaceState({ mgc: s }, '', urlFor(s)); } catch (_) {}
       return;
     }
@@ -278,6 +297,7 @@
       if (menuOpen() && orig.toggleQuickNav) orig.toggleQuickNav(false);
       if (notifyOpen() && orig.toggleNotificationCenter) orig.toggleNotificationCenter(false);
       if (pickerOpen() && root.MGCScheduler && root.MGCScheduler.closePicker) root.MGCScheduler.closePicker();
+      closeSchedEdit();
       if (currentView() !== 'view-home' && orig.showView) orig.showView('view-home');
     } finally { applying = false; }
   }
