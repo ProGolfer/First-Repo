@@ -9318,6 +9318,11 @@ Total: ${totals.total}`);
     }
 
     function calculateMoneyGamePayouts(rows, pot) {
+      // Tie = push rule (Gabe, Dec 7 2026). Each piece (Front, Back, Total) is judged on its own.
+      // If two or more teams tie for the BEST score on a piece, that piece is a push: every player gets that
+      // piece's share of their own $20 buy-in back ($5 Front, $5 Back, $10 Total). Pieces that are not tied
+      // pay the single winning team as before. Ties below first place do not matter.
+      const TIE_PUSH_REFUND_PER_PLAYER = { front: 5, back: 5, total: 10 };
       const frontMoney = Math.round(Number(pot || 0) * 0.25);
       const backMoney = Math.round(Number(pot || 0) * 0.25);
       const totalMoney = Number(pot || 0) - frontMoney - backMoney;
@@ -9333,52 +9338,31 @@ Total: ${totals.total}`);
         });
       });
 
-      const submittedTotals = rows
-        .map(row => Number(row.total))
-        .filter(Number.isFinite);
-      // Money Game rule: if ANY two or more teams tie on the final Total,
-      // the entire game is a tie and every player receives the $20 buy-in back.
-      const everyTeamTied = rows.length > 1 &&
-        submittedTotals.length === rows.length &&
-        new Set(submittedTotals).size < submittedTotals.length;
-
-      if (everyTeamTied) {
-        rows.forEach(row => {
-          const refund = row.players.length * 20;
-          const item = payouts.get(String(row.team.id));
-          item.refund = refund;
-          item.grandTotal = refund;
-        });
-
-        return {
-          pot,
-          frontMoney,
-          backMoney,
-          totalMoney,
-          everyTeamTied: true,
-          payouts,
-          categories: {}
-        };
-      }
-
       const categories = {};
       const awardCategory = (field, pool) => {
         const valid = rows.filter(row => Number.isFinite(Number(row[field])));
         if (!valid.length) {
-          categories[field] = { winners: [], score: null, pool };
+          categories[field] = { winners: [], tiedLeaders: [], push: false, score: null, pool };
           return;
         }
 
         const best = Math.max(...valid.map(row => Number(row[field])));
-        const winners = valid.filter(row => Number(row[field]) === best);
-        const split = splitPoolAmongTeams(pool, winners);
+        const leaders = valid.filter(row => Number(row[field]) === best);
+        const push = leaders.length > 1;
 
-        winners.forEach(row => {
-          const id = String(row.team.id);
-          payouts.get(id)[field] += Number(split.get(id) || 0);
-        });
+        if (push) {
+          // Push: refund each player's share of this piece. Nobody wins the piece.
+          const perPlayer = TIE_PUSH_REFUND_PER_PLAYER[field];
+          rows.forEach(row => {
+            payouts.get(String(row.team.id)).refund += (row.players ? row.players.length : 0) * perPlayer;
+          });
+          categories[field] = { winners: [], tiedLeaders: leaders, push: true, score: best, pool, refundPerPlayer: perPlayer };
+          return;
+        }
 
-        categories[field] = { winners, score: best, pool };
+        const winner = leaders[0];
+        payouts.get(String(winner.team.id))[field] += Number(pool || 0);
+        categories[field] = { winners: [winner], tiedLeaders: leaders, push: false, score: best, pool };
       };
 
       awardCategory('front', frontMoney);
@@ -9386,27 +9370,48 @@ Total: ${totals.total}`);
       awardCategory('total', totalMoney);
 
       payouts.forEach(item => {
-        item.grandTotal = item.front + item.back + item.total;
+        item.grandTotal = item.front + item.back + item.total + item.refund;
       });
+
+      const everyTeamTied = ['front', 'back', 'total'].every(f => categories[f] && categories[f].push);
 
       return {
         pot,
         frontMoney,
         backMoney,
         totalMoney,
-        everyTeamTied: false,
+        everyTeamTied,
         payouts,
         categories
       };
     }
 
-    function renderPayoutCategoryCard(label, category) {
+    const PUSH_PIECE_LABEL = { front: 'Front', back: 'Back', total: 'Total' };
+
+    function pushPieceText(field, category) {
+      const name = PUSH_PIECE_LABEL[field] || field;
+      const each = formatMoneyAmount(category?.refundPerPlayer ?? { front: 5, back: 5, total: 10 }[field] ?? 0);
+      return `Tie on the ${name} — push, everyone gets ${each} back`;
+    }
+
+    function renderPayoutCategoryCard(label, category, field) {
+      if (category && category.push) {
+        const tiedNames = (category.tiedLeaders || []).map(row => getTeamName(row.team.id)).join(' & ');
+        return `
+        <div class="dashboard-panel" style="border-color:rgba(245,158,11,.55);">
+          <div class="players-header">
+            <h3>${label}</h3>
+            <span class="players-count">${formatMoneyAmount(category.pool)}</span>
+          </div>
+          <div class="muted" style="font-weight:850;line-height:1.45;">🤝 ${pushPieceText(field, category)}</div>
+          ${tiedNames ? `<div class="muted" style="font-weight:800;margin-top:6px;">Tied at ${category.score}: ${tiedNames}</div>` : ''}
+        </div>`;
+      }
       if (!category || !category.winners?.length) {
         return `<div class="dashboard-panel"><div class="section-title">${label}</div><div class="empty-state">No result available.</div></div>`;
       }
 
       const split = splitPoolAmongTeams(category.pool, category.winners);
-      const tied = category.winners.length > 1;
       const winnerRows = category.winners.map(row => {
         const amount = split.get(String(row.team.id)) || 0;
         return `<div class="player-item"><span>${getTeamName(row.team.id)}</span><strong class="green">${formatMoneyAmount(amount)}</strong></div>`;
@@ -9418,7 +9423,7 @@ Total: ${totals.total}`);
             <h3>${label}</h3>
             <span class="players-count">${formatMoneyAmount(category.pool)}</span>
           </div>
-          <div class="muted" style="font-weight:800;margin-bottom:8px;">${tied ? `Tie at ${category.score} — payout split evenly.` : `Winning score: ${category.score}`}</div>
+          <div class="muted" style="font-weight:800;margin-bottom:8px;">Winning score: ${category.score}</div>
           ${winnerRows}
         </div>`;
     }
@@ -9476,11 +9481,11 @@ Total: ${totals.total}`);
       const resultCards = payoutData.everyTeamTied
         ? `<div class="dashboard-panel" style="border-color:rgba(245,158,11,.55);">
             <div class="section-title">🤝 Complete Tie — Full Refund</div>
-            <div class="muted" style="font-weight:850;line-height:1.45;">Every team finished with ${teamsWithPlayers[0]?.total ?? '-'} points. Every player receives their $20 buy-in back.</div>
+            <div class="muted" style="font-weight:850;line-height:1.45;">Front, Back and Total are all tied for the best score. Every piece is a push, so every player receives their full $20 buy-in back.</div>
           </div>`
-        : `${renderPayoutCategoryCard('Front 9 Payout', payoutData.categories.front)}
-           ${renderPayoutCategoryCard('Back 9 Payout', payoutData.categories.back)}
-           ${renderPayoutCategoryCard('Total Payout', payoutData.categories.total)}`;
+        : `${renderPayoutCategoryCard('Front 9 Payout', payoutData.categories.front, 'front')}
+           ${renderPayoutCategoryCard('Back 9 Payout', payoutData.categories.back, 'back')}
+           ${renderPayoutCategoryCard('Total Payout', payoutData.categories.total, 'total')}`;
 
       mount.innerHTML = `
         <div class="dashboard-panel">
@@ -9933,7 +9938,11 @@ function renderFinalRecap() {
     ${recap.payoutData.everyTeamTied ? `
       <div class="dashboard-panel" style="border-color:rgba(245,158,11,.55);">
         <div class="section-title">🤝 Complete Tie — Buy-ins Refunded</div>
-        <div class="muted" style="font-weight:850;line-height:1.45;">Two or more teams tied on the final Total. The entire game is a tie, so every player receives their $20 buy-in back.</div>
+        <div class="muted" style="font-weight:850;line-height:1.45;">Front, Back and Total are all tied for the best score. Every piece is a push, so every player receives their full $20 buy-in back.</div>
+      </div>` : ['front', 'back', 'total'].some(f => recap.payoutData.categories?.[f]?.push) ? `
+      <div class="dashboard-panel" style="border-color:rgba(245,158,11,.55);">
+        <div class="section-title">🤝 Tie — Push</div>
+        ${['front', 'back', 'total'].filter(f => recap.payoutData.categories?.[f]?.push).map(f => `<div class="muted" style="font-weight:850;line-height:1.45;">${pushPieceText(f, recap.payoutData.categories[f])}</div>`).join('')}
       </div>` : ''}
 
     <div class="recap-awards">

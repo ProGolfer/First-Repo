@@ -105,18 +105,21 @@ test('payouts: 25% front, 25% back, 50% total; winners take their pool', () => {
   assert.equal(paid, 240);
 });
 
-test('payouts: a Front or Back tie splits that pool to the cent', () => {
+// MGC-17 (Gabe, Dec 7 2026): a tie for best on a piece is a push, not a split. See tests/mgc17-tie-push.test.cjs.
+test('payouts: a Front tie for best is a push ($5 back per player), not a split', () => {
   const { ctx } = scoringSandbox();
   const row = (id, front, back, total) => ({ team: { id }, players: Array(4).fill({}), front, back, total });
-  const r = ctx.calculateMoneyGamePayouts([row(1, 80, 70, 150), row(2, 80, 75, 155), row(3, 70, 80, 151)], 100);
+  const r = ctx.calculateMoneyGamePayouts([row(1, 80, 70, 150), row(2, 80, 75, 155), row(3, 70, 80, 151)], 240);
   assert.equal(r.everyTeamTied, false);
-  assert.equal(r.payouts.get('1').front, 12.5);
-  assert.equal(r.payouts.get('2').front, 12.5);
+  assert.equal(r.categories.front.push, true);
+  assert.equal(r.payouts.get('1').front, 0);
+  assert.equal(r.payouts.get('2').front, 0);
+  for (const id of ['1', '2', '3']) assert.equal(r.payouts.get(id).refund, 20);
   const split = ctx.splitPoolAmongTeams(10, [{ team: { id: 1 } }, { team: { id: 2 } }, { team: { id: 3 } }]);
   assert.deepEqual([...split.values()], [3.34, 3.33, 3.33]);
 });
 
-test('payouts: if any two teams tie on Total, everyone gets their $20 back', () => {
+test('payouts: when Front, Back and Total are all tied for best, everyone gets their $20 back', () => {
   const { ctx } = scoringSandbox();
   const row = (id, total) => ({ team: { id }, players: Array(4).fill({}), front: 80, back: total - 80, total });
   const r = ctx.calculateMoneyGamePayouts([row(1, 160), row(2, 160), row(3, 150)], 240);
