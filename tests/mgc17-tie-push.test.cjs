@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { scoringSandbox } = require('./helpers/scoring-sandbox.cjs');
 const { loadApp } = require('./helpers/load-app.cjs');
 
-const row = (id, front, back, total, n = 4) => ({ team: { id }, players: Array.from({ length: n }, (_, i) => ({ id: `p${id}-${i}` })), front, back, total });
+const row = (id, front, back, total, n = 4) => ({ team: { id }, players: Array.from({ length: n }, (_, i) => ({ id: `p${id}-${i}`, name: `T${id} Player ${i + 1}` })), front, back, total });
 const pay = (rows, pot) => scoringSandbox().ctx.calculateMoneyGamePayouts(rows, pot);
 const team = (r, id) => ({ ...r.payouts.get(String(id)) });
 const sumPaid = r => [...r.payouts.values()].reduce((s, p) => s + p.grandTotal, 0);
@@ -129,4 +129,123 @@ test('history rows: a push piece records no front/back/total win; payouts and wi
   assert.equal(r.categories.total.winners.length, 0);
   assert.equal(r.categories.back.winners.length, 1);
   assert.equal(String(r.categories.back.winners[0].team.id), '3');
+});
+
+// ---- MGC-17 follow-up (Gabe approved): a tie for the best Total = push => NOBODY gets the season win,
+// and the recap/spotlight shows a tie instead of a "Money Game Winner".
+const TEAMS = [{ id: 1, team_name: 'Team 1' }, { id: 2, team_name: 'Team 2' }, { id: 3, team_name: 'Team 3' }];
+function recapFor(rows, pot = 240) {
+  const sb = scoringSandbox();
+  const standings = rows.slice().sort((a, b) => Number(b.total) - Number(a.total));
+  return { standings, payoutData: sb.ctx.calculateMoneyGamePayouts(standings, pot), pot, players: 12, teams: 3, mvp: null, lowestRound: null, birdieLeader: null };
+}
+function officialRows(recap) {
+  const app = loadApp(['currentRoundOfficialRows', 'calculateMoneyGamePayouts', 'formatMoneyAmount', 'splitPoolAmongTeams',
+    'getTeamName', 'cleanName', 'isCaptainPlayer'], {
+    appState: { teams: TEAMS, players: [] },
+    getFinalRecapData: () => recap,
+    getPlayerScorecardData: () => null
+  });
+  return { rows: app.ctx.currentRoundOfficialRows(), ctx: app.ctx };
+}
+function payloadFor(ctx, item) {
+  const p = loadApp(['buildCanonicalHistoryPayload', 'getTeamName'], { appState: { teams: TEAMS, players: [] } });
+  return p.ctx.buildCanonicalHistoryPayload(item, '2026-12-12', 'Test');
+}
+function savedRows(rows) {
+  const recap = recapFor(rows);
+  const { rows: official } = officialRows(recap);
+  return { recap, saved: official.map(o => payloadFor(null, o)) };
+}
+function leaderboard(history) {
+  const app = loadApp(['seasonPlayerMetrics', 'allTimePlayerMetrics', 'seasonRows', 'seasonRowDate', 'currentLeagueSeason',
+    'playerNameFromRow', 'num', 'historyRowIsPush', 'cleanName'], { appState: { leagueHistory: history, leaguePlayers: [] } });
+  return { season: app.ctx.seasonPlayerMetrics(), allTime: app.ctx.allTimePlayerMetrics() };
+}
+const TOTAL_TIE = [row(1, 90, 70, 160), row(2, 80, 80, 160), row(3, 70, 60, 130)];
+const NORMAL = [row(1, 82, 83, 165), row(2, 81, 82, 163), row(3, 83, 81, 164)];
+const LAST_PLACE_TIE = [row(1, 90, 80, 170), row(2, 80, 70, 150), row(3, 75, 75, 150)];
+const winsByTeam = list => { const m = {}; for (const r of list) { m[r.team_name] = (m[r.team_name] || 0) + (r.__seasonWins || 0); } return m; };
+
+test('follow-up: a Total push saves every row as a push with no win, even the team listed first', () => {
+  const { saved } = savedRows(TOTAL_TIE);
+  assert.equal(saved.length, 12);
+  for (const r of saved) {
+    assert.equal(r.won, false);
+    assert.equal(r.is_winner, false);
+    assert.equal(r.result, 'push');
+    assert.equal(r.captain_win, 0);
+  }
+  assert.ok(saved.some(r => r.place === 1), 'standings order still records a place (not rewritten)');
+});
+
+test('follow-up: season + all-time leaderboards give no win for a Total push', () => {
+  const { saved } = savedRows(TOTAL_TIE);
+  const lb = leaderboard(saved);
+  for (const p of lb.season) { assert.equal(p.wins, 0, p.name); assert.equal(p.totalWins, 0, p.name); }
+  for (const p of lb.allTime) { assert.equal(p.wins, 0, p.name); assert.equal(p.totalWins, 0, p.name); }
+});
+
+test('follow-up: recap spotlight and standings show a tie/push, not a Money Game Winner', () => {
+  const recap = recapFor(TOTAL_TIE);
+  const app = loadApp(['renderFinalRecap', 'getTeamName', 'formatMoneyAmount', 'pushPieceText', 'PUSH_PIECE_LABEL'], {
+    appState: { teams: TEAMS, players: [] }, getFinalRecapData: () => recap, renderVisibleFinishedStandings: () => '',
+    isCaptainPlayer: () => false
+  });
+  const html = app.ctx.renderFinalRecap();
+  assert.doesNotMatch(html, /★ Money Game Winner/);
+  assert.doesNotMatch(html, /mgc-champion-name">Team/);
+  assert.doesNotMatch(html, /Saturday Money Game Champion/);
+  assert.doesNotMatch(html, /Current Champion/);
+  assert.match(html, /Tie — Push/);
+  assert.match(html, /No Winner — Total Tied/);
+});
+
+test('follow-up: a normal win is unchanged (save, leaderboard, recap)', () => {
+  const { saved } = savedRows(NORMAL);
+  const t1 = saved.filter(r => r.team_name === 'Team 1');
+  assert.equal(t1.length, 4);
+  for (const r of t1) { assert.equal(r.won, true); assert.equal(r.result, 'win'); }
+  for (const r of saved.filter(r => r.team_name !== 'Team 1')) { assert.equal(r.won, false); assert.equal(r.result, 'played'); }
+  const lb = leaderboard(saved);
+  const seasonWins = Object.fromEntries(lb.season.map(p => [p.name, p.wins]));
+  assert.deepEqual(Object.values(seasonWins).sort(), [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
+  const recap = recapFor(NORMAL);
+  const app = loadApp(['renderFinalRecap', 'getTeamName', 'formatMoneyAmount', 'pushPieceText', 'PUSH_PIECE_LABEL'], {
+    appState: { teams: TEAMS, players: [] }, getFinalRecapData: () => recap, renderVisibleFinishedStandings: () => '',
+    isCaptainPlayer: () => false
+  });
+  const html = app.ctx.renderFinalRecap();
+  assert.match(html, /★ Money Game Winner/);
+  assert.match(html, /Saturday Money Game Champion/);
+});
+
+test('follow-up: a last-place Total tie still gives the winner credit', () => {
+  const { recap, saved } = savedRows(LAST_PLACE_TIE);
+  assert.equal(recap.payoutData.categories.total.push, false);
+  for (const r of saved.filter(r => r.team_name === 'Team 1')) { assert.equal(r.won, true); assert.equal(r.result, 'win'); }
+  const lb = leaderboard(saved);
+  const t1 = lb.season.filter(p => /^T1 /.test(p.name));
+  assert.equal(t1.length, 4);
+  for (const p of t1) assert.equal(p.wins, 1);
+  for (const p of lb.season.filter(p => !/^T1 /.test(p.name))) assert.equal(p.wins, 0);
+});
+
+test('follow-up: a Front or Back push does not remove the Total winner\'s season win', () => {
+  // Front: T2 & T3 tie at 80; Total: T1 165 alone.
+  const rows = [row(1, 75, 90, 165), row(2, 80, 70, 150), row(3, 80, 60, 140)];
+  const { recap, saved } = savedRows(rows);
+  assert.equal(recap.payoutData.categories.front.push, true);
+  for (const r of saved.filter(r => r.team_name === 'Team 1')) { assert.equal(r.won, true); assert.equal(r.result, 'win'); }
+});
+
+test('follow-up: existing saved rows (no push result) are read exactly as before', () => {
+  const old = [
+    { id: 8, game_date: '2026-09-01', season: '2026', player_name: 'A', team_name: 'Team 1', place: 1, won: true, is_winner: true, result: 'win', total_win: 1 },
+    { id: 12, game_date: '2026-09-01', season: '2026', player_name: 'B', team_name: 'Team 2', place: 2, won: false, is_winner: false, result: 'played', total_win: 0 }
+  ];
+  const lb = leaderboard(old);
+  const by = Object.fromEntries(lb.season.map(p => [p.name, p.wins]));
+  assert.equal(by.A, 1);
+  assert.equal(by.B, 0);
 });

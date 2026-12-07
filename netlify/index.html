@@ -5809,6 +5809,11 @@ function historyPointScore(row) {
 
 function num(value) { const n=Number(value); return Number.isFinite(n) ? n : 0; }
 
+// MGC-17 follow-up (Gabe, Dec 7 2026): a history row saved as a Total push (tie for the best Total)
+// gives nobody the season win, even though the standings order can put a team at place 1.
+// Older rows never carry result 'push' unless they were saved as a tie, so they are read as before.
+function historyRowIsPush(row) { return String(row?.result || '').toLowerCase() === 'push'; }
+
 // Last-10 picking stats (display only). Uses existing game_history rows; never changes the draft or scores.
 // Once a golfer has 10 completed rounds, averages stay on the most recent 10 (they do not become a career average).
 // With fewer than 10, the same averages are over the rounds they have. A "money win" is a round with a payout > 0.
@@ -5904,7 +5909,7 @@ function historyRowsForPlayer(name, playerId = '') {
 function calculatePlayerSummary(name, playerId = '') {
   const rows=historyRowsForPlayer(name, playerId);
   const games=rows.length;
-  const wins=rows.filter(r => r.won===true || r.is_winner===true || num(r.place)===1 || String(r.result||'').toLowerCase()==='win').length;
+  const wins=rows.filter(r => !historyRowIsPush(r) && (r.won===true || r.is_winner===true || num(r.place)===1 || String(r.result||'').toLowerCase()==='win')).length;
   const scoreValues=rows.map(historyStrokeScore).filter(v=>v>0);
   const average=scoreValues.length ? (scoreValues.reduce((a,b)=>a+b,0)/scoreValues.length).toFixed(1) : '—';
   const winnings=rows.reduce((sum,r)=>sum+num(r.money_won || r.winnings || r.payout),0);
@@ -5923,7 +5928,7 @@ function calculateAutomaticSeasonAwards() {
     const name=playerNameFromRow(r); if(!name || name==='Unknown Player') return;
     const item=byPlayer.get(name)||{name,games:0,wins:0,money:0,scores:[],birdies:0,captainWins:0};
     item.games++;
-    if(r.won===true || r.is_winner===true || num(r.place)===1 || String(r.result||'').toLowerCase()==='win') item.wins++;
+    if(!historyRowIsPush(r) && (r.won===true || r.is_winner===true || num(r.place)===1 || String(r.result||'').toLowerCase()==='win')) item.wins++;
     item.money += num(r.money_won || r.winnings || r.payout);
     const score=historyStrokeScore(r); if(score>0) item.scores.push(score);
     item.birdies += num(r.birdies);
@@ -5975,7 +5980,7 @@ function seasonPlayerMetrics() {
     item.money+=num(row.money_won || row.winnings || row.payout);
     const finish=num(row.place || row.finish || row.position);
     if(finish>0) item.finishes.push(finish);
-    const isWin=row.won===true || row.is_winner===true || finish===1 || String(row.result||'').toLowerCase()==='win';
+    const isWin=!historyRowIsPush(row) && (row.won===true || row.is_winner===true || finish===1 || String(row.result||'').toLowerCase()==='win');
     if(isWin) item.wins++;
     item.frontWins+=num(row.front_win || row.front_wins || row.won_front);
     item.backWins+=num(row.back_win || row.back_wins || row.won_back);
@@ -6025,12 +6030,13 @@ function renderSeasonCenter() {
     event.players.add(String(row.league_player_id||row.player_id||playerNameFromRow(row)));
     if(row.team_id||row.team_number||row.team_name) event.teams.add(String(row.team_id||row.team_number||row.team_name));
     const finish=num(row.place||row.finish||row.position);
-    if(!event.winner && (row.won===true || row.is_winner===true || finish===1)) event.winner=playerNameFromRow(row);
+    if(historyRowIsPush(row)) event.push=true;
+    if(!event.winner && !historyRowIsPush(row) && (row.won===true || row.is_winner===true || finish===1)) event.winner=playerNameFromRow(row);
     event.totalMoney+=num(row.money_won||row.winnings||row.payout);
     eventsMap.set(key,event);
   });
   const events=[...eventsMap.values()].sort((a,b)=>b.date-a.date);
-  const eventHtml=events.length ? events.map((e,i)=>`<div class="season-event-card"><div class="season-event-date">${e.date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</div><div class="season-event-title">Week ${events.length-i}<small>${e.players.size} players${e.teams.size?` • ${e.teams.size} teams`:''}${e.winner?` • Winner: ${escapeHtml(e.winner)}`:''}</small></div><button class="league-link" onclick="quickNavGo('history')">View Results →</button></div>`).join('') : '<div class="season-empty">Each completed Saturday will appear here automatically.</div>';
+  const eventHtml=events.length ? events.map((e,i)=>`<div class="season-event-card"><div class="season-event-date">${e.date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</div><div class="season-event-title">Week ${events.length-i}<small>${e.players.size} players${e.teams.size?` • ${e.teams.size} teams`:''}${e.winner?` • Winner: ${escapeHtml(e.winner)}`:(e.push?' • 🤝 Tie — Push':'')}</small></div><button class="league-link" onclick="quickNavGo('history')">View Results →</button></div>`).join('') : '<div class="season-empty">Each completed Saturday will appear here automatically.</div>';
 
   mount.innerHTML=`
     <div class="season-hero">
@@ -6073,7 +6079,7 @@ function allTimePlayerMetrics() {
     const payout=num(row.money_won || row.winnings || row.payout);
     item.money+=payout; item.biggestPayday=Math.max(item.biggestPayday,payout);
     const finish=num(row.place || row.finish || row.position);
-    const isWin=row.won===true || row.is_winner===true || finish===1 || String(row.result||'').toLowerCase()==='win';
+    const isWin=!historyRowIsPush(row) && (row.won===true || row.is_winner===true || finish===1 || String(row.result||'').toLowerCase()==='win');
     if(isWin) item.wins++;
     if(finish===1) item.firsts++;
     item.frontWins+=num(row.front_win || row.front_wins || row.won_front);
@@ -6273,7 +6279,7 @@ function hallCareerMetrics(player) {
     biggestPayday=Math.max(biggestPayday,payday);
 
     const finish=num(row.place||row.finish||row.position);
-    const won=row.won===true||row.is_winner===true||finish===1||String(row.result||'').toLowerCase()==='win';
+    const won=!historyRowIsPush(row)&&(row.won===true||row.is_winner===true||finish===1||String(row.result||'').toLowerCase()==='win');
     if(won) wins++;
 
     frontWins+=num(row.front_win||row.front_wins||row.won_front);
@@ -6281,7 +6287,7 @@ function hallCareerMetrics(player) {
     totalWins+=num(row.total_win||row.total_wins||row.won_total);
 
     const isCaptain=row.is_captain===true||row.captain===true||row.was_captain===true||String(row.role||'').toLowerCase()==='captain';
-    if(isCaptain){ captainGames++; if(won||row.captain_win===true||num(row.captain_win)===1) captainWins++; }
+    if(isCaptain){ captainGames++; if(!historyRowIsPush(row) && (won||row.captain_win===true||num(row.captain_win)===1)) captainWins++; }
 
     const d=seasonRowDate(row);
     const season=String(row.season||d?.getFullYear()||'Unknown');
@@ -6381,7 +6387,7 @@ function universalRank(player){
 
 function universalCurrentStreak(rows){
   const sorted=(rows||[]).slice().sort((a,b)=>new Date(b.game_date||b.date||b.created_at||0)-new Date(a.game_date||a.date||a.created_at||0));
-  let n=0; for(const r of sorted){ const won=num(r.win||r.is_winner||r.weekly_win)||(num(r.place||r.finish||r.position)===1); if(won)n++;else break; } return n;
+  let n=0; for(const r of sorted){ const won=!historyRowIsPush(r)&&(num(r.win||r.is_winner||r.weekly_win)||(num(r.place||r.finish||r.position)===1)); if(won)n++;else break; } return n;
 }
 
 function universalTrend(values){
@@ -6701,7 +6707,7 @@ async function loadPlayerHistory() {
 
       if (row.front_win === true || num(row.front_win) === 1 || row.won_front === true || num(row.front_place) === 1 || String(row.front_result || '').toLowerCase() === 'win') item.frontWins += 1;
       if (row.back_win === true || num(row.back_win) === 1 || row.won_back === true || num(row.back_place) === 1 || String(row.back_result || '').toLowerCase() === 'win') item.backWins += 1;
-      if (row.total_win === true || num(row.total_win) === 1 || row.won === true || row.is_winner === true || num(row.place) === 1 || String(row.result || '').toLowerCase() === 'win') item.totalWins += 1;
+      if (!historyRowIsPush(row) && (row.total_win === true || num(row.total_win) === 1 || row.won === true || row.is_winner === true || num(row.place) === 1 || String(row.result || '').toLowerCase() === 'win')) item.totalWins += 1;
 
       item.moneyWon += num(row.money_won ?? row.winnings ?? row.payout);
       const finish = num(row.place ?? row.finish ?? row.finishing_position);
@@ -9865,6 +9871,9 @@ function renderFinalRecap() {
 
     const payout = recap.payoutData.payouts.get(String(row.team.id))?.grandTotal || 0;
     const leaderTotal = Number(recap.standings[0]?.total) || 1;
+    // MGC-17 follow-up: when the best Total is tied (a push) no team is the Money Game Winner.
+    const totalPush = !!recap.payoutData.categories?.total?.push;
+    const tiedForBest = totalPush && Number(row.total) === Number(recap.standings[0]?.total);
     const progress = Math.max(12, Math.min(100, Math.round((Number(row.total) / leaderTotal) * 100)));
 
     return `
@@ -9873,9 +9882,10 @@ function renderFinalRecap() {
           <div class="mgc-standing-topline">
             <div class="mgc-rank-badge">${badge}</div>
             <div>
-              <div class="mgc-standing-label">${idx === 0 ? 'Current Champion' : isLast ? 'Tough Day' : `Rank ${idx + 1}`}</div>
+              <div class="mgc-standing-label">${tiedForBest ? '🤝 Tie — Push' : idx === 0 ? 'Current Champion' : isLast ? 'Tough Day' : `Rank ${idx + 1}`}</div>
               <div class="mgc-rank-title">${getTeamName(row.team.id)}</div>
-              ${idx === 0 ? '<div class="mgc-leader-tag">★ Money Game Winner</div>' : ''}
+              ${idx === 0 && !totalPush ? '<div class="mgc-leader-tag">★ Money Game Winner</div>' : ''}
+              ${tiedForBest ? '<div class="mgc-leader-tag">🤝 Tied for best Total — push, no winner</div>' : ''}
               ${isLast ? '<div class="muted" style="font-weight:900;margin-top:4px;">Better luck next time 😄</div>' : ''}
             </div>
           </div>
@@ -9906,12 +9916,18 @@ function renderFinalRecap() {
 
   const champion = recap.standings[0];
   const championPayout = recap.payoutData.payouts.get(String(champion?.team?.id))?.grandTotal || 0;
+  // MGC-17 follow-up: a tie for the best Total is a push, so the spotlight shows a tie instead of a champion.
+  const spotlightTotalPush = !!recap.payoutData.categories?.total?.push;
+  const spotlightTied = spotlightTotalPush
+    ? recap.standings.filter(r => Number(r.total) === Number(champion?.total)).map(r => getTeamName(r.team.id)).join(' & ')
+    : '';
 
   return `
     <div class="mgc-champion-spotlight">
       <div class="mgc-champion-copy">
-        <div class="mgc-champion-kicker">Saturday Money Game Champion</div>
-        <div class="mgc-champion-name">${champion ? getTeamName(champion.team.id) : 'Champion'}</div>
+        <div class="mgc-champion-kicker">${spotlightTotalPush ? '🤝 Tie — Push' : 'Saturday Money Game Champion'}</div>
+        <div class="mgc-champion-name">${spotlightTotalPush ? 'No Winner — Total Tied' : (champion ? getTeamName(champion.team.id) : 'Champion')}</div>
+        ${spotlightTotalPush ? `<div class="muted" style="font-weight:850;margin-top:4px;">Tied for the best Total${spotlightTied ? `: ${spotlightTied}` : ''}. A tie is a push, so no team is the Money Game Winner.</div>` : ''}
         <div class="mgc-champion-meta">
           <span class="mgc-champion-chip">🏁 Total <strong>${champion?.total ?? '—'}</strong></span>
           <span class="mgc-champion-chip">Front <strong>${champion?.front ?? '—'}</strong></span>
@@ -9919,7 +9935,7 @@ function renderFinalRecap() {
           <span class="mgc-champion-chip money">💰 Payout <strong>${formatMoneyAmount(championPayout)}</strong></span>
         </div>
       </div>
-      <div class="mgc-champion-trophy">🏆</div>
+      <div class="mgc-champion-trophy">${spotlightTotalPush ? '🤝' : '🏆'}</div>
     </div>
 
     <div class="mgc-broadcast-divider">Official Recap</div>
@@ -10261,14 +10277,17 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
             backWin,
             totalWin,
             isCaptain: isCaptainPlayer(player),
-            completeTie: !!recap.payoutData.everyTeamTied
+            completeTie: !!recap.payoutData.everyTeamTied,
+            // MGC-17 follow-up: a tie for the best Total is a push, so nobody gets the season win.
+            totalPush: !!cat.total?.push
           };
         });
       });
     }
 
     function buildCanonicalHistoryPayload(item, dateKey, finalizedBy) {
-      const won = Number(item.teamPlace) === 1;
+      const totalPush = !!item.totalPush;
+      const won = !totalPush && Number(item.teamPlace) === 1;
       return {
         league_player_id: item.player.league_player_id || null,
         player_id: item.player.league_player_id || item.player.id || null,
@@ -10284,7 +10303,7 @@ function showPlayerScorecard(playerId, backView = 'view-game') {
         position: item.teamPlace,
         won,
         is_winner: won,
-        result: won ? 'win' : (item.completeTie ? 'push' : 'played'),
+        result: won ? 'win' : ((totalPush || item.completeTie) ? 'push' : 'played'),
         is_captain: !!item.isCaptain,
         was_captain: !!item.isCaptain,
         captain: !!item.isCaptain,
