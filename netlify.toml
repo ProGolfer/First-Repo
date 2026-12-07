@@ -1,7 +1,12 @@
 [build]
-publish = "netlify"
+  command = "bash scripts/netlify-publish.sh"
+  publish = "site-publish"
+
+# Production context drops the demo page. Preview aliases should deploy with
+# `--dir netlify` (demo kept) or leave CONTEXT unset. Remote writes are gated
+# on the exact live hostname, so a preview of this build cannot save to prod.
 
 [[redirects]]
 from = "/*"
-to = "/netlify/index.html"
+to = "/index.html"
 status = 200
