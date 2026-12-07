@@ -29,6 +29,7 @@
     - Organize code into clear sections without changing current behavior.
   -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="mgc-demo.js"></script>
   <script src="mgc-preview-guard.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -3840,6 +3841,7 @@
             <div class="rtg-grid">
               <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('alerts')"><span class="rtg-ic">🔔</span><b>Notifications</b><small>Test alerts and system check</small></button>
               <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('backup')"><span class="rtg-ic">💾</span><b>Backup &amp; Restore</b><small>Save or restore the game</small></button>
+              <button type="button" id="rtg-demo-tile" class="rtg-tile rtg-quiet" onclick="MGCDemo.tile()"><span class="rtg-ic">🎭</span><b>Demo Mode</b><small>Try it with fake golfers</small></button>
               <button type="button" class="rtg-tile rtg-quiet rtg-danger rtg-wide" onclick="MGCRunGame.go('cleanup')"><span class="rtg-ic">⚠️</span><b>Cleanup &amp; Reset</b><small>Clear data, start a new day</small></button>
             </div>
           </div>

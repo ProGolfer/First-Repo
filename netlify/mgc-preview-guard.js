@@ -29,6 +29,8 @@
   }
 
   function writesBlocked(host) {
+    // Demo mode runs on an in-memory fake database (see mgc-demo.js): there is no real database to protect there.
+    if (root.MGCDemo && root.MGCDemo.active) return false;
     host = host == null ? hostname() : host;
     if (!host || host === 'localhost' || host === '127.0.0.1') return false;
     return !isLiveHost(host);
