@@ -289,9 +289,9 @@ test('PROTECTED: the scoring engine is not copied or edited by demo mode', () =>
   assert.doesNotMatch(DEMO_SRC, /function\s+(scoreToPoints|calculateHolePointsForScores|calculateMoneyGamePayouts|splitPoolAmongTeams|getTeamMoneyTotals|getFinalRecapData)\b/);
   assert.doesNotMatch(DEMO_SRC, /(scoreToPoints|calculateHolePointsForScores|calculateMoneyGamePayouts)\s*=\s*(function|\()/);
   assert.match(DEMO_SRC, /pick\('scoreToPoints'/);          // it calls the page's own functions
-  // The app's main script is byte-identical to live main (febc7ec); only the <head> script tag and one tile were added.
+  // The app's main script is byte-identical to the tie-push branch (cfe6256, = live main febc7ec + MGC-17 payout change); only the <head> script tag and one tile were added.
   let old = null;
-  try { old = execFileSync('git', ['show', 'febc7ec:netlify/index.html'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) {}
+  try { old = execFileSync('git', ['show', 'cfe6256:netlify/index.html'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) {}
   if (!old) return;                                          // shallow clone without that commit: skip the comparison
   const { mainScript } = require('./helpers/load-app.cjs');
   assert.equal(mainScript(INDEX_HTML), mainScript(old));
