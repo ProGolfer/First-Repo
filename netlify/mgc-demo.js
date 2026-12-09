@@ -856,6 +856,7 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
   function openTools() { const s = sheet(); refreshSheet(''); s.classList.add('open'); }
   function closeTools() { const s = doc.getElementById('mgc-demo-sheet'); if (s) s.classList.remove('open'); }
   api.openTools = openTools;
+  api.viewAs = viewAs;            // used by the assistants' Demo "view as" chips
 
   api.reset = function () {
     try {

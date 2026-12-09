@@ -286,12 +286,17 @@
   }
 
   function createAssistant(env) {
+    // MGC-19: one engine, two surfaces. 'public' = the regular 💬 assistant (search, stats, navigation; admin
+    // commands are NOT run there, admins are pointed to the Admin Assistant). 'admin' = the gold Admin Assistant,
+    // only for admins Gabe assigned who are signed in with their own login (role.verified).
+    const surface = env.surface === 'admin' ? 'admin' : 'public';
     env = env || {};
     let aiProvider = disabledAiProvider();
     const pending = new Map();          // confirm cards waiting for Confirm/Cancel
     let seq = 0;
     let followUp = null;                // e.g. waiting for an announcement message
     const parsers = [
+      { name: 'admin_assistant', fn: t => (/\badmin (assistant|bot|chat|helper)\b/i.test(t) ? { type: 'nav.admin_assistant', entities: {}, confidence: 0.97 } : null) },
       { name: 'help', fn: parseHelp },
       { name: 'announcement', fn: parseAnnouncement },
       { name: 'coadmin', fn: parseCoadmin },
@@ -359,7 +364,8 @@
       let intent = opts.intent || null;
       let all = [];
       if (!intent) { const p = parse(raw); intent = p.best; all = p.all; }
-      if (intent && intent.confidence >= THRESHOLD && handlers[intent.type]) return run(intent, raw);
+      // On the regular (public) surface admin commands are only recognized (no handler); run() redirects or refuses them.
+      if (intent && intent.confidence >= THRESHOLD && (handlers[intent.type] || (surface === 'public' && intent.type.indexOf('admin.') === 0))) return run(intent, raw);
       // Nothing built in fits. Writing / analysis (or anything unmatched) is what the AI slot is for.
       const ai = parseAiKind(raw);
       if (aiProvider && aiProvider.enabled === true && typeof aiProvider.complete === 'function') {
@@ -373,13 +379,20 @@
       return fallback(raw, all);
     }
 
+    function adminAllowed(role) { return !!(role && role.isAdmin && role.verified); }
     async function run(intent, raw) {
       const h = handlers[intent.type];
       if (intent.type.indexOf('admin.') === 0) {
         const role = ctx.role();
-        if (!role.isAdmin) return { text: 'Only league admins can do that. ' + (role.mode === 'guest' || role.mode === 'golfer' ? 'If you help run the game, ask Gabe to make you a co-admin.' : ''), kind: 'refused' };
+        if (surface === 'public') {
+          // Admin commands never run in the regular assistant (MGC-19). Admins are pointed to the Admin Assistant.
+          if (adminAllowed(role)) return { text: 'That is an admin command. Use the gold 🛡️ Admin Assistant for it.', kind: 'redirect', actions: [{ label: 'Open Admin Assistant', nav: { target: 'admin_assistant', text: raw } }] };
+          if (role.isAdmin) return { text: 'Admin commands are in the Admin Assistant, which is only for admins Gabe assigned, signed in with their own email. The admin password still opens the Run the Game screens.', kind: 'refused' };
+          return { text: 'Only league admins can do that. If you help run the game, ask Gabe to make you a co-admin.', kind: 'refused' };
+        }
+        if (!adminAllowed(role)) return { text: 'The Admin Assistant is only for admins Gabe assigned, signed in with their own email.', kind: 'refused' };
       }
-      return h(intent, raw);
+      return h(intent, raw, tools);
     }
 
     // ---- confirm cards
@@ -393,7 +406,7 @@
       if (!spec) return { text: 'That request already finished or was cancelled.' };
       pending.delete(id);
       const role = ctx.role();                      // permissions are checked again at the moment of writing
-      if (!role.isAdmin || (spec.ownerOnly && !role.isOwner)) return { text: 'Only league admins can do that.', kind: 'refused' };
+      if (!role.isAdmin || (surface === 'admin' && !role.verified) || (spec.ownerOnly && !role.isOwner)) return { text: 'Only league admins can do that.', kind: 'refused' };
       let result;
       try { result = await spec.execute(role); }
       catch (err) { return { text: 'Could not finish: ' + (err && err.message ? err.message : String(err)), kind: 'error' }; }
@@ -418,11 +431,15 @@
     }
 
     // ================================================================== built-in handlers
-    handlers.help = () => ({
-      text: 'I can look things up, open screens, and run league commands. Examples:',
-      chips: ["What's Chad's stats", "How many wins does Chad have", "Chad's last round", 'Open the leaderboard', 'Season center', "Today's teams", 'Who is winning today', 'Rules', 'When does registration open']
-        .concat(ctx.role().isAdmin ? ['Post announcement: Lunch at noon | Burgers after the round', 'Change Chad hole 9 to 5', 'Show the audit log'] : [])
+    const tools = { confirmCard: s => confirmCard(s), pickGolfer: (i, l, f) => pickGolfer(i, l, f), ctx, env, surface };
+    handlers.help = () => surface === 'admin' ? ({
+      text: 'Admin Assistant. Every change shows a Before → After card and only happens when you tap Confirm. Examples:',
+      chips: (env.adminHelpChips ? env.adminHelpChips() : ['Post announcement: Lunch | Burgers at noon', 'Change Chad hole 9 to 5', 'Show the audit log'])
         .concat(ctx.role().isOwner ? ['List admins', 'Make Chad an admin'] : [])
+    }) : ({
+      text: 'I can look things up and open screens. Examples:' + (adminAllowed(ctx.role()) ? '\nAdmin commands live in the gold 🛡️ Admin Assistant.' : ''),
+      chips: ["What's Chad's stats", "How many wins does Chad have", "Chad's last round", 'Open the leaderboard', 'Season center', "Today's teams", 'Who is winning today', 'Rules', 'When does registration open']
+        .concat(adminAllowed(ctx.role()) ? ['Open Admin Assistant'] : [])
     });
 
     function statsOf(golfer) { return env.stats ? env.stats(golfer) : null; }
@@ -461,6 +478,10 @@
       const onToday = ctx.today().find(p => String(p.id) === String(g.id) || (p.league_player_id && String(p.league_player_id) === String(g.id)) || norm(p.name) === norm(g.name));
       return onToday ? { text: 'Opening ' + onToday.name + "'s scorecard.", nav: { target: 'scorecard', id: onToday.id } } : { text: g.name + " isn't playing today, so there's no live scorecard. Their past rounds are on their profile.", actions: [{ label: 'Open profile', nav: { target: 'profile', id: g.id } }] };
     });
+    handlers['nav.admin_assistant'] = () => {
+      if (!adminAllowed(ctx.role())) return { text: 'The Admin Assistant is only for admins Gabe assigned, signed in with their own email.', kind: 'refused' };
+      return surface === 'admin' ? { text: "You're in the Admin Assistant. Type \"help\" for commands." } : { text: 'Opening the Admin Assistant.', nav: { target: 'admin_assistant' } };
+    };
     handlers['nav.my_profile'] = () => ({ text: 'Opening your profile.', nav: { target: 'my_profile' } });
     const SCREEN = { leaderboard: 'the leaderboard', season: 'the Season Center', history: 'league history', money: 'the Money Game', hall: 'the Hall of Fame', trophies: 'the Trophy Room', players: "today's players", register: 'registration', home: 'home', notifications: 'notifications', admin: 'Run the Game', scorecard: 'your live scorecard' };
     Object.keys(SCREEN).forEach(t => { handlers['nav.' + t] = () => ({ text: 'Opening ' + SCREEN[t] + '.', nav: { target: t } }); });
@@ -570,6 +591,7 @@
       handle, confirm, cancel, parse, handlers, parsers,
       pendingCount: () => pending.size,
       // Pluggable pieces
+      surface,
       registerIntent(name, parser, handler) { parsers.push({ name, fn: parser }); if (handler) Object.assign(handlers, handler); },
       setAiProvider(p) {
         if (!p || typeof p.complete !== 'function' || typeof p.name !== 'string') throw new Error('AI provider needs { name, enabled, complete(request) }');
