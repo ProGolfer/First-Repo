@@ -178,6 +178,7 @@
     return { type: 'admin.hole_score', entities: { hole, strokes, relToPar: rel, nameText, otherRound: dm && !/\btoday\b/.test(lowered) ? dm[0] : null }, confidence: verb ? 0.97 : 0.85 };
   }
 
+  const adminCmds = () => root.MGCAdminCommands || null;   // loaded after this file in the browser; lazy on purpose (it depends on this core)
   function parseAnnouncement(text) {
     const raw = String(text || '').trim();
     const m = raw.match(/^\s*(?:please\s+)?(?:(?:post|send|make|create|publish|put up|add|write|share)\s+(?:an?\s+|this\s+|the\s+|new\s+)?(?:announcement|anouncement|annoucement|announcment|notice|message to everyone|league message)|announce)\b\s*(?:that\s+)?[:\-–—]?\s*([\s\S]*)$/i);
@@ -191,7 +192,7 @@
     if (split) { title = split[1].trim(); message = split[2].trim(); }
     else if (body) {
       const first = body.split(/(?<=[.!?])\s+/)[0];
-      title = first.length <= 60 && first !== body ? first.replace(/[.!?]+$/, '') : '📢 League announcement';
+      title = first.length <= 60 && first !== body ? first.replace(/[.!?]+$/, '') : (adminCmds() && adminCmds().autoTitle ? adminCmds().autoTitle(body) : '📢 League announcement');
     }
     return { type: 'admin.announce', entities: { title, message, notify }, confidence: 0.97 };
   }

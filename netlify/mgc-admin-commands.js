@@ -396,7 +396,8 @@
 
   // ------------------------------------------------------------------------------------------------ announcements: list / edit / pin / delete
   const ANN = '(?:announcement|announcements|announcment|anouncement|annoucement|announcemnt|notice|post|message|alert|notification|update|note|blurb|news)';
-  function parseAnnouncementAdmin(text) {
+  function parseAnnouncementAdmin(text, ctx, env) {
+    const allAnnouncements = () => { try { return env && env.admin && env.admin.announcements ? env.admin.announcements() || [] : []; } catch (_) { return []; } };
     const raw = String(text || '').trim().replace(PREFIX_RAW, '');
     const n = clean(raw);
     if (/^(?:show|list|see|view|display|get|pull up|check|read|give me|what are|what s|whats|what announcements|any|are there any|open|look at|review|what is|which)\s*(?:me\s+)?(?:all\s+|the\s+|our\s+|any\s+|current\s+|active\s+|posted\s+|all the\s+)*(?:announcements|anouncements|announcment|notices|current announcements|posted announcements|active announcements|posts|messages|news)(?:\s+(?:posted|up|right now|now|out there|we have|on the home screen|live|currently|today))*$/.test(n) || /^(?:announcements|notices)$/.test(n) || /^what(?: s|s)? (?:posted|up on the home screen|on the home screen|currently posted|out there)$/.test(n) || /^(?:what|which) announcements (?:are|do we have)/.test(n))
@@ -416,7 +417,37 @@
       return { type: 'admin.announce_pin', entities: { pinned: !/^(unpin|un pin|unsticky|unstick)$/.test(m[1]) && !/\b(unpin|unpinned|unstick|not pinned|off top|off the top)\b/.test(n), which: m[2].replace(/\b(that|this)\b/g, ' ').trim() }, confidence: 0.93 };
     m = n.match(new RegExp('^(?:delete|remove|take down|cancel|drop|get rid of|kill|clear|trash|erase|pull|retract|take off|nuke|scrap|ditch|dump|unpublish|un publish|take away|junk|toss)\\s+(?:the\\s+|that\\s+|my\\s+|our\\s+|this\\s+|an\\s+|a\\s+)?(.*?)\\s*' + ANN + '(?:\\s+(?:about|regarding|on|for|called|titled|named|re)\\s+(.+))?$')) ||
         n.match(new RegExp('^(?:delete|remove|take down|get rid of|kill|clear|trash|erase|pull|retract|nuke|scrap|unpublish)\\s+' + ANN + '\\s+(?:about\\s+|regarding\\s+|called\\s+|titled\\s+|named\\s+)?(.+)$'));
-    if (m) return { type: 'admin.announce_delete', entities: { which: ((m[1] || '') + ' ' + (m[2] || '')).replace(/^(?:about|regarding)\s+/, '').trim() }, confidence: 0.95 };
+    if (m) return { type: 'admin.announce_delete', entities: { which: ((m[1] || '') + ' ' + (m[2] || '')).replace(/^(?:about|regarding)\s+/, '').replace(/\s+(?:from|off|out of)\s+(?:the\s+)?$/i, '').replace(/\s+(?:please|pls)$/i, '').trim() }, confidence: 0.95 };
+    // ---- extra natural wording (edit / pin / delete)
+    const EDITV = '(?:edit|change|update|fix|reword|rewrite|revise|modify|correct|replace|amend|tweak|adjust|redo|rephrase)';
+    const SAYS = '(?:to say|to read|so it says|so it reads|that says|that reads|saying|should say|should read|say|says|read|reads|and make it say|and make it read|make it say|make it read|to|:)';
+    const det = '(?:the\\s+|my\\s+|that\\s+|our\\s+|this\\s+)?';
+    let x;
+    // "<which> announcement should say Y" / "make the <which> announcement say Y" / "edit the <which> announcement and make it say Y"
+    if ((x = n.match(new RegExp('^(?:please\\s+)?(?:' + EDITV + '\\s+)?' + det + '(.+?)\\s+' + ANN + '\\s+(?:and\\s+)?' + SAYS + '\\s+(.+)$'))) && !/^(?:new|an?|another)$/.test(x[1].trim())
+        || (x = raw.match(new RegExp('^\\s*(?:please\\s+)?(?:make|have|let)\\s+' + det + '(.+?)\\s+' + ANN + '\\s+(?:say|read)\\s+([\\s\\S]+)$', 'i')))) {
+      return { type: 'admin.announce_edit', entities: { which: x[1].replace(/^(?:please\s+)?(?:make|have|let)\s+/i, '').replace(/^(?:the|my|that|our|this)\s+/i, '').trim(), title: null, message: x[2].replace(/\s+(?:please|pls|thanks|thank you)$/i, '').trim(), notify: false }, confidence: 0.95 };
+    }
+    // "update lunch to burgers at 1" / "change lunch announcement burgers at 1": needs an existing announcement whose title matches
+    if ((x = raw.match(new RegExp('^\\s*(?:please\\s+)?(?:edit|change|update|fix|reword)\\s+(?:the\\s+|my\\s+|that\\s+|our\\s+)?(.+?)(?:\\s+' + ANN + ')?\\s+(?:to\\s+)?([\\s\\S]+)$', 'i')))) {
+      const list = allAnnouncements();
+      const which = x[1].replace(/^(?:the|my|that|our|this)\s+/i, '').trim();
+      if (list.length && which && !/\b(?:time|tee|start|registration|team|captain|score|hole)\b/i.test(which) && findAnnouncement(list, which).one)
+        return { type: 'admin.announce_edit', entities: { which, title: null, message: x[2].replace(/^(?:to|say|says)\s+/i, '').trim(), notify: false }, confidence: 0.95 };
+    }
+    // unpin: "take lunch off the top" / "take the lunch announcement off the top"
+    if ((x = n.match(new RegExp('^(?:take|move|remove|pull|unpin|drop)\\s+' + det + '(.*?)(?:\\s*' + ANN + ')?\\s+(?:off|from|down from)\\s+(?:the\\s+)?top$'))))
+      return { type: 'admin.announce_pin', entities: { pinned: false, which: x[1].trim() }, confidence: 0.93 };
+    // pin: "<which> announcement should be pinned" / "move lunch to the top"
+    if ((x = n.match(new RegExp('^' + det + '(.+?)(?:\\s*' + ANN + ')?\\s+(?:should be|needs to be|to be|must be)\\s+(pinned|unpinned|at the top|on top)$'))) && /(announcement|notice|post|message)/.test(n))
+      return { type: 'admin.announce_pin', entities: { pinned: x[2] !== 'unpinned', which: x[1].trim() }, confidence: 0.93 };
+    if ((x = n.match(/^(?:move|put|send|bring)\s+(?:the\s+)?(.+?)\s+(?:announcement\s+)?to\s+(?:the\s+)?top$/)) && /(announcement|notice|post|message)/.test(n))
+      return { type: 'admin.announce_pin', entities: { pinned: true, which: x[1].replace(/\b(?:announcement|notice|post|message)\b/g, '').trim() }, confidence: 0.93 };
+    // delete: "take the lunch announcement down" / "the lunch announcement is wrong delete it"
+    if ((x = n.match(new RegExp('^(?:take|pull|bring)\\s+' + det + '(.*?)\\s*' + ANN + '\\s+down$'))))
+      return { type: 'admin.announce_delete', entities: { which: x[1].trim() }, confidence: 0.95 };
+    if ((x = n.match(new RegExp('^' + det + '(.+?)\\s+' + ANN + '\\s+(?:is\\s+)?(?:wrong|old|outdated|bad|incorrect|no good)\\s*[,]?\\s*(?:so\\s+)?(?:delete|remove|kill|drop|trash)\\s+(?:it|that|this)$'))))
+      return { type: 'admin.announce_delete', entities: { which: x[1].trim() }, confidence: 0.95 };
     return null;
   }
 
@@ -427,26 +458,101 @@
   const HN = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)';
   const SCV = '(?:change|set|fix|update|correct|edit|make|put|record|enter|mark|adjust|switch|give|log|fix up|chang|chnage|reset|redo|amend|modify|replace|write|input|type|add)';
   const NAMEG = '([a-z][a-z .\'-]*?)';
+  // ------------------------------------------------------------------------------------------------ announcements: natural wording (no "Title | Message" needed)
+  const ANNW = '(?:announcements?|announcments?|anouncements?|annoucements?|announcemnts?|anouncments?|notices?|bulletins?|news)';
+  const LOCN = '(?:' + ANNW + '|posts?|announcement board|board|home screen|home page)';
+  const EVERYO = '(?:everyone|everybody|all|the league|the group|the guys|the golfers|all golfers|the team|the players|the whole league|them all|people|the members|yall|y all)';
+  const POSTV = '(?:put|add|post|write|make|create|publish|send|share|include|insert|stick|drop|place|throw|announce|broadcast|blast|push|enter|type|do)';
+  const ANNCUE = new RegExp('\\b(?:' + ANNW + '|announce|post|posts|tell ' + EVERYO + '|let ' + EVERYO + ' know|notify|message ' + EVERYO + '|alert ' + EVERYO + '|home screen)\\b');
+  const squash = x => String(x || '').replace(/\s+/g, ' ').trim();
+  const POLITE_ANY = /^(?:(?:hey|hi|hello|yo|ok|okay|so|um|uh|well|now|alright)[ ,]+)*(?:(?:please|pls|plz|kindly)\s+)?(?:(?:can|could|would|will)\s+(?:you|u|we)\s+(?:please\s+)?|i\s+(?:want|need|wanna|would like)\s+(?:you\s+)?to\s+|i['’]?d like (?:you )?to\s+|lets\s+|let['’]?s\s+|we\s+(?:need|want|should|have)\s+to\s+|go ahead and\s+|just\s+|need to\s+|want to\s+)*/i;
+  // words that are never part of an announcement's text: leading "put/add/…" and connectors
+  function tidyAnnText(b) {
+    let x = squash(b).replace(/^["“'‘]+|["”'’]+$/g, '').trim();
+    for (let i = 0; i < 3; i++) x = x.replace(/^(?:(?:please|pls)\s+)?(?:put|add|post|write|make|create|publish|send|share|include|insert|stick|drop|place|announce|broadcast|blast|push)(?:\s+(?:up|out|in|on))?\s+(?=\S)/i, '')
+      .replace(/^(?:(?:a|an|the|this|new|another)\s+)*(?:new\s+)?(?:announcements?|notices?|posts?|messages?)\s*(?=\S)/i, '')
+      .replace(/^(?:saying|that says|that reads|which says|says|that|about|with|reading|stating|to say|:|-|–|—)\s+/i, '').trim();
+    x = x.replace(/^(?:a|an)\s+(?=\S)/i, '').replace(/\s+(?:message|post|note|notice|announcement)$/i, m => (x.replace(/\s+(?:message|post|note|notice|announcement)$/i, '').trim() ? '' : m));
+    x = x.replace(/\s+(?:please|pls|plz|thanks|thank you|thx)$/i, '');
+    return x.replace(/[\s.!]+$/, m => (/[!]$/.test(m) ? '!' : '')).trim();
+  }
+  function splitNotify(b) {
+    let notify = false, x = squash(b);
+    const pats = [
+      /\s*(?:,|and|&|plus)?\s*(?:also\s+)?(?:send|with|plus|and send|then send)\s+(?:out\s+)?(?:a\s+|an\s+)?(?:push|phone alert|notification|alert|ping|text|push notification)(?:\s+(?:to\s+)?(?:everyone|all|everybody))?\s*[.!]?$/i,
+      /\s*(?:,|and|&|plus)?\s*(?:ping|alert|notify|text|buzz)\s+(?:everyone|all|everybody|the league|the group|them)\s*[.!]?$/i,
+      /\s*(?:,|and|&|plus)?\s*(?:with\s+)?(?:a\s+)?(?:push|phone)\s+(?:notification|alert)\s*[.!]?$/i
+    ];
+    for (const re of pats) { const m = x.match(re); if (m && m.index > 0) { notify = true; x = x.slice(0, m.index).trim(); } }
+    return { body: x, notify };
+  }
+  const looksLikeOtherCommand = b => /\b(tee time|starting time|start time|registration|sign ?ups?|schedule|team \d|captain|hole \d|admin|audit)\b/i.test(b) || daysIn(norm(b)).length > 0 && /\b(time|tee|start)\b/i.test(b);
+  // Where is this announcement text? Returns { body, notify, cue } or null. cue = the sentence clearly talks about announcements/everyone.
+  function extractAnnouncement(raw) {
+    let t = squash(raw).replace(POLITE_ANY, '').trim().replace(/^(?:please|pls)\s+/i, '');
+    t = t.replace(/[\s,]+(?:please|pls|plz|thanks|thank you|thx)\s*[.!]*$/i, '').trim();
+    if (!t) return null;
+    const addWith = t.match(new RegExp('^(?:update|add to|put in|include in)\\s+(?:the\\s+|our\\s+)?' + ANNW + '\\s+(?:with|to include)\\s+([\\s\\S]+)$', 'i'));
+    if (addWith) t = 'post announcement: ' + addWith[1];
+    else if (/^(?:edit|change|update|fix|reword|rewrite|revise|modify|correct|replace|delete|remove|take down|pin|unpin|show|list|what|which|when|who|how|is|are|does|did)\b/i.test(t)) return null;
+    if (/^(?:show|list|see|view)\b/i.test(t)) return null;
+    const LOC = '(?:(?:in|on|into|onto|to|under|at)\\s+(?:the\\s+|our\\s+|my\\s+)?(?:' + ANNW + '|announcement\\s+(?:board|section|list|page))\\b(?:\\s+(?:section|board|list|page|area|feed))?)';
+    let m, body = null, cue = false, notify = false;
+    // A) location first: "in the announcements put Happy Holidays"
+    if ((m = t.match(new RegExp('^' + LOC + '\\s*[,:]?\\s*(?:(?:please|pls)\\s+)?(?:' + POSTV + '(?:\\s+(?:up|out|in))?)?\\s*([\\s\\S]+)$', 'i')))) { body = m[1]; cue = true; }
+    // A2) verb + location + body: "add to the announcement board happy holidays"
+    else if ((m = t.match(new RegExp('^(?:' + POSTV + '(?:\\s+(?:up|out|in))?)\\s+' + LOC + '\\s*[,:]?\\s*([\\s\\S]+)$', 'i')))) { body = m[1]; cue = true; }
+    // B) body then location: "put happy holidays in the announcements" / "happy holidays in the announcements"
+    else if ((m = t.match(new RegExp('^([\\s\\S]+?)\\s+' + LOC + '\\s*[.!]?$', 'i')))) { body = m[1]; cue = true; }
+    // C) verb + announcement noun + body: "add an announcement happy holidays", "put in an announcement …"
+    else if ((m = t.match(new RegExp('^(?:' + POSTV + '(?:\\s+(?:up|out|in))?)\\s+(?:(?:a|an|the|this|new|another|one more)\\s+)*(?:' + ANNW + '|alert|message|note|update|blast|notification|push notification|post)\\s*(?:to\\s+' + EVERYO + '|for\\s+' + EVERYO + ')?\\s*([\\s\\S]*)$', 'i')))) { body = m[1]; cue = true; }
+    // D) "announcement: X" / "announce X" / "new announcement X"
+    else if ((m = t.match(new RegExp('^(?:new\\s+)?(?:' + ANNW + '|announce)\\s*[:\\-–—]?\\s+([\\s\\S]+)$', 'i'))) || (m = t.match(new RegExp('^(?:new\\s+)?(?:' + ANNW + '|announce)\\s*[:\\-–—]\\s*([\\s\\S]+)$', 'i')))) { body = m[1]; cue = true; }
+    // E) "X announcement" (text first): "happy holidays announcement"
+    else if ((m = t.match(new RegExp('^([\\s\\S]+?)\\s+(?:' + ANNW + ')\\s*[.!]?$', 'i'))) && !/^(?:the|a|an|show|list)\b/i.test(m[1])) { body = m[1]; cue = true; }
+    // F) tell / let everyone know / notify everyone / message everyone
+    else if ((m = t.match(new RegExp('^(?:tell|inform|remind|warn|notify|alert|ping|text|message|buzz|push|send|let)\\s+' + EVERYO + '\\s*(?:know\\s*)?(?:that|:|-|–|—|about|to)?\\s*([\\s\\S]+)$', 'i')))) { body = m[1]; cue = true; notify = /^(?:notify|alert|ping|text|message|buzz|push)\b/i.test(t); }
+    // G) post/announce/send/broadcast X (to everyone)  — no announcement noun
+    else if ((m = t.match(new RegExp('^(?:post|announce|send|broadcast|blast|publish|share)\\s+(?:out\\s+)?([\\s\\S]+?)(?:\\s+(?:to|with|for)\\s+' + EVERYO + ')?\\s*[.!]?$', 'i'))) && !/^(?:the\s+)?(?:teams?|scores?|results?|leaderboard)\b/i.test(m[1])) { body = m[1]; cue = new RegExp('\\b(?:to|with|for)\\s+' + EVERYO + '\\s*[.!]?$', 'i').test(t) || /^announce\b/i.test(t) || /^(?:post|send|broadcast|blast)\s+(?:out\s+)?(?:a\s+|an\s+)?(?:happy|merry|holiday|congrat|welcome|reminder|lunch|dinner|breakfast|rain|weather|cancel|cart|prize|skins|beer|drink)/i.test(t); }
+    // H) "put up X" / "send out X"
+    else if ((m = t.match(/^(?:put up|send out|post up)\s+(?:a\s+|an\s+)?([\s\S]+)$/i))) { body = m[1]; cue = false; }
+    if (body == null) return null;
+    const sn = splitNotify(body);
+    body = tidyAnnText(sn.body);
+    if (sn.notify) notify = true;
+    if (!body || /^(?:that|this|it|them|something|anything|stuff)$/i.test(body) || /\b(?:something|anything|stuff)\b/i.test(body) || /^(?:about|regarding|on|for|with)\b|\b(?:about|regarding)$/i.test(body)) return null;
+    if (/^(?:(?:in|on|to|for|from|of)\s+)?(?:the\s+|our\s+|todays\s+|today's\s+)?(?:teams?|pairings?|scores?|results?|leaderboard|leader board|standings|schedule|registration|sign ?ups?|roster|list|groups?|payouts?|winnings|audit log|admins?)$/i.test(body)) return null;
+    if (/^(?:get rid of|delete|remove|take down|kill|trash|erase|drop|cancel|clear|retract|scrap|nuke|pull)\b/i.test(body)) return null;
+
+    if (looksLikeOtherCommand(body) && !cue) return null;
+    if (!/[a-z0-9]/i.test(body) || body.replace(/\b(?:in|on|into|onto|to|at|the|a|an|our|my|of|for|and|put|add|post|please)\b/gi, ' ').trim() === '') return null;
+    return { body, notify, cue: cue || ANNCUE.test(norm(t)) };
+  }
+  // turn the extracted text into the canonical "post announcement: Title | Message"
+  function canonicalAnnouncement(x) {
+    const b = x.body;
+    if (/\|/.test(b)) return 'post announcement: ' + b + (x.notify ? ' and notify' : '');
+    const title = autoTitle(b);
+    return 'post announcement: ' + title + ' | ' + b + (x.notify ? ' and notify' : '');
+  }
+  // A sensible title when none was given: the text itself when it is short, else its first few words, else "Announcement".
+  function autoTitle(message) {
+    const m = squash(message).replace(/[.!?,;:]+$/, '');
+    if (!m) return 'Announcement';
+    const words = m.split(' ');
+    if (m.length <= 40 && words.length <= 7) return m;
+    const first = m.split(/(?<=[.!?;:])\s+|\s+[-–—]\s+|,\s+/)[0].replace(/[.!?,;:]+$/, '');
+    if (first && first !== m && first.length <= 40 && first.split(' ').length <= 7) return first;
+    let t = '';
+    for (const w of words.slice(0, 6)) { if ((t + ' ' + w).trim().length > 40) break; t = (t + ' ' + w).trim(); }
+    t = t.replace(/\b(?:and|or|the|a|to|of|for|at|in|on|is|with)$/i, '').trim();
+    return t && t.split(' ').length >= 2 ? t + '…' : 'Announcement';
+  }
   function rewriteAnnounce(raw) {
-    const t = String(raw || '').trim().replace(PREFIX_RAW, '').trim();
-    const tidy = body => {
-      body = body.trim();
-      body = body.replace(/\s*(?:,|and|&|plus)?\s*(?:also\s+)?(?:send|with|plus|and send|then send)\s+(?:out\s+)?(?:a\s+|an\s+)?(?:push|phone alert|notification|alert|ping|text|push notification)(?:\s+(?:to )?(?:everyone|all|everybody))?\s*[.!]?$/i, ' and notify');
-      body = body.replace(/\s*(?:,|and|&|plus)?\s*(?:ping|alert|notify|text|buzz)\s+(?:everyone|all|everybody|the league|the group|them)\s*[.!]?$/i, ' and notify');
-      return body;
-    };
-    let m = t.match(/^(?:please\s+)?(?:post|send|make|create|publish|put up|add|write|share|draft|compose|broadcast|push|blast|fire off|issue|release|drop|set up|new|submit)\s+(?:out\s+)?(?:(?:an?|this|the|new|another|one more|a new)\s+)*(?:announcement|announcment|anouncement|annoucement|announcemnt|notice|alert|message|note|update|blast|notification|push notification|news|post)\s*(?:to (?:everyone|all|the league|the group|the guys|everybody|the golfers|the team|all golfers)|for (?:everyone|all|the league|everybody))?\s*(?:saying|that says|that reads|which says|about|with|:|-|–|—|that|says|reading|stating|to say|re)?\s*([\s\S]*)$/i);
-    if (m && m[1].trim()) return 'post announcement: ' + tidy(m[1]);
-    m = t.match(/^(?:please\s+)?(notify|alert|ping|text|message|buzz|push)\s+(?:everyone|everybody|all|the league|the group|the guys|the golfers|all golfers|the team|the players|the whole league|them all)\s*(?:that|:|-|–|—|about|to)?\s*([\s\S]+)$/i);
-    if (m) return 'post announcement: ' + tidy(m[2]) + ' and notify';
-    m = t.match(/^(?:please\s+)?(?:tell|inform|remind|warn)\s+(?:everyone|everybody|all|the league|the group|the guys|the golfers|all golfers|the team|the players|the whole league|them all|people)\s*(?:that|:|-|–|—|about|to)?\s*([\s\S]+)$/i) ||
-        t.match(/^(?:please\s+)?let\s+(?:everyone|everybody|all|the league|the group|the guys|the golfers|all golfers|the team|the players|the whole league|them all|people)\s+know\s*(?:that|:|-|–|—|about)?\s*([\s\S]+)$/i);
-    if (m) return 'post announcement: ' + tidy(m[1]);
-    m = t.match(/^(?:please\s+)?(?:post|announce|send out|broadcast|publish)\s+that\s+([\s\S]+)$/i);
-    if (m) return 'post announcement: ' + tidy(m[1]);
-    m = t.match(/^(?:new\s+)?(?:announcement|announcment|anouncement|notice)\s*[:\-–—]\s*([\s\S]+)$/i) || t.match(/^(?:announcement|announcment|anouncement)\s+([\s\S]{6,})$/i);
-    if (m) return 'post announcement: ' + tidy(m[1]);
-    return null;
+    const x = extractAnnouncement(raw);
+    if (!x) return null;
+    // H) "put up X" without any announcement cue: only when X is clearly a message? keep old behaviour: do not guess.
+    return canonicalAnnouncement(x);
   }
   function rewriteScore(raw) {
     const n = norm(String(raw || '')).replace(PREFIX_NORM, '');
@@ -498,32 +604,75 @@
     const parts = rd.map(r => 'I read "' + r.raw + '" as ' + time12(r.value) + ' (' + lbl[r.role] + ')' + (r.guessed ? ' — no AM/PM given, so I assumed ' + (Number(r.value.slice(0, 2)) < 12 ? 'AM' : 'PM') : ''));
     return parts.join('; ') + '. ';
   }
+  // Words that are never a golfer's name on their own (filler / stop words / command words).
+  const NAME_STOP = new Set(('a an the in on at to of for from by with into onto up out off and or but if is are was be been am do does did can could would will shall should may might must ' +
+    'it its this that these those me my mine us our we you your yours they them their he she his her him i im so just please pls plz thanks thank ok okay hey hi hello yes no not all any some every everyone everybody anyone someone ' +
+    'put add post make set change update new tell announce announcement announcements notice message send show list pin unpin delete remove edit fix move push team teams captain captains hole holes score scores ' +
+    'registration register game games time times tee start starting schedule today tomorrow tonight day days week morning afternoon evening night now later earlier lunch dinner breakfast here there what when who where how why ' +
+    'happy holidays holiday merry christmas xmas new year easter thanksgiving').split(' '));
+  // Find a golfer actually named in the text: exact / prefix / typo match against the real golfer list, never a filler word.
+  function golferMentioned(text, env) {
+    const A = env && env.admin ? env.admin : {};
+    const players = (A.allPlayers ? A.allPlayers() : null) || (env && env.golfers ? env.golfers() : []) || [];
+    if (!players.length) return null;
+    const words = norm(text).split(' ').filter(Boolean);
+    let best = null;
+    for (let len = Math.min(3, words.length); len >= 1; len--) {
+      for (let k = 0; k + len <= words.length; k++) {
+        const chunk = words.slice(k, k + len);
+        if (chunk.every(w => NAME_STOP.has(w))) continue;
+        if (len === 1 && (chunk[0].length < 3 || NAME_STOP.has(chunk[0]))) continue;
+        const mm = Core.matchGolfer(chunk.join(' '), players);
+        if (mm.best && mm.confidence >= 0.8 && (!best || mm.confidence > best.confidence)) best = { name: String(mm.best.name).trim(), confidence: mm.confidence };
+      }
+    }
+    return best;
+  }
+  function announcementChipText(body) {
+    const b = squash(body);
+    if (/\|/.test(b)) return 'Post announcement: ' + b;
+    return 'Post announcement: ' + autoTitle(b) + ' | ' + b;
+  }
   function suggest(text, env, all) {
     const n = clean(text); const A = env && env.admin ? env.admin : {};
     const todayKey = A.todayWeekday ? A.todayWeekday() : null;
     const days = daysIn(n, todayKey); const toks = timeTokens(n);
     const day = days.length === 1 ? DAY_LABEL[days[0]] : (days.length > 1 && days.length < 7 ? DAY_LABEL[days[0]] : 'Saturday');
     const tm = toks.length ? time12(resolveTime(toks[toks.length - 1], 'start').value) : '10:00 AM';
-    const someone = (A.allPlayers && A.allPlayers()[0] ? String(A.allPlayers()[0].name).split(' ')[0] : 'Chad');
+    const gm = golferMentioned(text, env);
+    const who = gm ? gm.name : null;           // only a real golfer named in the text; otherwise no name-based chips
+    const ann = extractAnnouncement(text);
+    const annLike = !!(ann && ann.cue) || ANNCUE.test(n);
     const cats = [
       { re: /\b(time|times|tee|start|starts|starting|begin|shotgun|schedule|game|golf|clock|hour|hours|morning|afternoon|am|pm|opens?|opening|noon|later|earlier|push|move|every|day|days|week|weekday|weekdays|weekend)\b/g, extra: days.length || toks.length ? 3 : 0,
         chips: () => toks.length || days.length ? ['Set ' + day + ' tee time to ' + tm, 'Registration opens at ' + (toks.length ? tm : '6:00 AM') + ' on ' + day, 'No game on ' + day, 'Show the schedule'] : ['Show the schedule', 'Set Saturday tee time to 10:00 AM', 'Registration opens at 6:00 AM on Saturday'] },
       { re: /\b(registration|register|signups?|sign|open|close|lock|unlock|list)\b/g, chips: () => ['Close registration now', 'Open registration', 'Registration back to automatic'] },
-      { re: /\b(announcement|announcements|announce|post|tell|message|notice|notify|pin|unpin|alert|everyone|banner|news)\b/g, chips: () => ['Post announcement: Title | Message', 'Show announcements', 'Pin the lunch announcement'] },
-      { re: /\b(approve|remove|add|walk|player|players|golfer|golfers|pending|kick|scratch|today|sign|register)\b/g, chips: () => ['Approve everyone', 'Approve ' + someone, 'Remove ' + someone + ' from today', 'Add walk-up Pat Lee to team 2'] },
-      { re: /\b(team|teams|captain|captains|cap|roster|rosters|lineup|move|put|assign)\b/g, chips: () => ['Put ' + someone + ' on team 2', 'Make ' + someone + ' captain', 'Set 4 teams', 'Submit teams'] },
+      { re: /\b(announcement|announcements|announce|post|tell|message|notice|notify|pin|unpin|alert|everyone|banner|news)\b/g, extra: annLike ? 4 : 0,
+        chips: () => (ann && ann.body ? [announcementChipText(ann.body)] : ['Post announcement: Title | Message']).concat(['Show announcements', 'Pin the lunch announcement']) },
+      { re: /\b(approve|remove|add|walk|player|players|golfer|golfers|pending|kick|scratch|sign|register)\b/g,
+        chips: () => ['Approve everyone'].concat(who ? ['Approve ' + who, 'Remove ' + who + ' from today'] : []).concat(['Add walk-up Pat Lee to team 2']) },
+      { re: /\b(team|teams|captain|captains|roster|rosters|lineup|assign)\b/g,
+        chips: () => (who ? ['Put ' + who + ' on team 2', 'Make ' + who + ' captain'] : []).concat(['Set 4 teams', 'Submit teams']) },
       { re: /\b(start|end|game|round|begin|finish|stop|play|over|done|wrap)\b/g, chips: () => ['Start the game', 'End the game'] },
-      { re: /\b(hole|score|scores|strokes|stroke|birdie|par|bogey|correct|fix|wrong|clear|wipe)\b/g, chips: () => ['Change ' + someone + ' hole 9 to 5', 'Clear team 2 hole 9'] },
-      { re: /\b(admin|admins|coadmin|coadmins|access|rights|privileges|promote|demote)\b/g, chips: () => ['List admins', 'Make ' + someone + ' an admin'] },
+      { re: /\b(hole|score|scores|strokes|stroke|birdie|par|bogey|correct|fix|wrong|clear|wipe)\b/g, chips: () => (who ? ['Change ' + who + ' hole 9 to 5'] : []).concat(['Clear team 2 hole 9']) },
+      { re: /\b(admin|admins|coadmin|coadmins|access|rights|privileges|promote|demote)\b/g, chips: () => ['List admins'].concat(who ? ['Make ' + who + ' an admin'] : []) },
       { re: /\b(audit|log|history|changes|changed|activity|actions|who)\b/g, chips: () => ['Show the audit log'] }
     ];
     const scored = cats.map((c, i) => ({ i, c, s: (n.match(c.re) || []).length + (c.extra || 0) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i);
     const chips = [];
+    // an announcement-looking message: the ready-made "Post announcement: <their text>" goes first
+    let annBody = ann && ann.body;
+    if (!annBody && annLike) {
+      const m = squash(text).match(/\b(?:about|saying|say|that says)\s+(.+)$/i);
+      if (m && !/^(?:the\s+)?(?:announcements?|it|this|that)\b/i.test(m[1])) annBody = tidyAnnText(m[1]);
+    }
+    if (annLike && annBody) chips.push(announcementChipText(annBody));
     for (const x of scored.slice(0, 2)) for (const ch of x.c.chips()) if (chips.length < 5 && !chips.includes(ch)) chips.push(ch);
     if (!chips.length) return ['Show the schedule', 'Set Saturday tee time to 10:00 AM', 'Close registration now', 'Post announcement: Title | Message', 'Help'];
     if (!chips.includes('Help')) chips.push('Help');
     return chips;
   }
+
 
   // ------------------------------------------------------------------------------------------------ handlers
   function findAnnouncement(list, which) {
@@ -805,7 +954,7 @@
   const HELP_CHIPS = ['Post announcement: Lunch | Burgers at noon', 'Show announcements', 'Set Saturday tee time to 8:30', 'Registration opens at 6 on Saturday',
     'Show the schedule', 'Close registration now', 'Approve Chad', 'Add walk-up Pat Lee to team 2', 'Put Chad on team 2', 'Make Chad captain',
     'Set 4 teams', 'Submit teams', 'Change Chad hole 9 to 5', 'Clear team 2 hole 9', 'Start the game', 'Show the audit log'];
-  const api = { install, HELP_CHIPS, suggest, timeTokens, resolveTime, clean, parsers: { parseSchedule, parseRegistration, parsePlayers, parseTeams, parseGame, parseHoleClear, parseAnnouncementAdmin }, timesIn, daysIn, time12, DAY_KEYS };
+  const api = { install, HELP_CHIPS, suggest, timeTokens, resolveTime, clean, parsers: { parseSchedule, parseRegistration, parsePlayers, parseTeams, parseGame, parseHoleClear, parseAnnouncementAdmin }, timesIn, daysIn, time12, DAY_KEYS, extractAnnouncement, autoTitle };
   root.MGCAdminCommands = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
