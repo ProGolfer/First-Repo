@@ -27,7 +27,7 @@
   // 20 obviously fake golfers. hcp = how many strokes over par (72) they usually shoot. Mean 15.45 → average ≈ 87.5.
   const GOLFERS = [
     ['Birdie Barb', 2], ['Eagle Eddie', 5], ['Par-Fect Paula', 7], ['Ace Annie', 8], ['Fairway Fran', 9],
-    ['Putter Pete', 10], ['Chip Shotz', 11], ['Links Larry', 12], ['Caddy Carl', 13], ['Tee Tina', 14],
+    ['Putter Pete', 10], ['Chip Shotz', 11], ['Links Larry', 12], ['Chad Carter', 13], ['Tee Tina', 14],
     ['Green Gary', 15], ['Sandy Trap', 16], ['Slice Sally', 17], ['Hook Henry', 18], ['Mulligan Mike', 20],
     ['Divot Dave', 22], ['Rough Randy', 24], ['Bogey Bob', 26], ['Duffer Dan', 28], ['Shank Shawn', 32]
   ].map((g, i) => ({

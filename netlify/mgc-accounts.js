@@ -55,6 +55,7 @@
     not_linked: 'That profile is not linked to anyone.',
     last_admin: 'There has to be at least one admin, so this one has to stay.',
     owner_protected: 'This is the league owner. The owner always stays admin and cannot be unlinked.',
+    not_owner: 'Only the league owner (Gabe) can add or remove admins.',
     profile_inactive: 'That profile is inactive. Make it active first.',
     user_not_found: 'No one has signed in with that email yet. They need to sign in once first.',
     user_already_linked: 'That email is already linked to another profile.'

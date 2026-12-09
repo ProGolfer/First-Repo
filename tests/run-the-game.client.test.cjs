@@ -272,11 +272,13 @@ function guarded(host) {
   return { g: root.MGCPreviewGuard, c: root.MGCPreviewGuard.protect(client), hits };
 }
 const READS = ['_weekly_schedule', 'registration_status', 'current_golfer_id', 'my_claim_status', 'my_golfer_profile', 'check_profile_name',
-  'admin_list_profiles', 'admin_list_claim_requests', 'admin_captain_board', 'my_captain_today', 'my_notifications', 'my_push_status'];
+  'admin_list_profiles', 'admin_list_claim_requests', 'admin_captain_board', 'my_captain_today', 'my_notifications', 'my_push_status',
+  'is_league_owner', 'admin_recent_actions', 'admin_list_admins'];   // MGC-18 assistant reads
 const WRITES = ['save_weekly_schedule', 'register_for_today', 'unregister_for_today', 'create_my_profile', 'claim_legacy_profile', 'admin_unlink_profile',
   'admin_relink_profile', 'admin_set_admin', 'admin_approve_claim', 'admin_reject_claim', 'admin_assign_captain', 'admin_save_announcement',
   'admin_set_announcement_pinned', 'admin_delete_announcement', 'admin_set_registration_window', 'save_push_subscription', 'delete_push_subscription',
-  'notify_draft_turn', 'mark_notification_read', 'mark_all_notifications_read', 'clear_notification', 'clear_all_notifications'];
+  'notify_draft_turn', 'mark_notification_read', 'mark_all_notifications_read', 'clear_notification', 'clear_all_notifications',
+  'log_admin_action'];   // MGC-18 assistant audit write (blocked on previews; falls back to the on-device log)
 
 test('every server function the app code calls is classified, and the guard blocks every write on a preview', async () => {
   const src = ['index.html', ...fs.readdirSync(NET).filter(f => /^mgc-.*\.js$/.test(f) && f !== 'mgc-preview-guard.js')].map(read).join('\n');

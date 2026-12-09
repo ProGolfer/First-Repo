@@ -11,6 +11,9 @@
     current_golfer_id: true,
     my_claim_status: true,
     my_golfer_profile: true,
+    is_league_owner: true,        // assistant (read-only)
+    admin_recent_actions: true,   // assistant (read-only)
+    admin_list_admins: true,      // assistant (read-only)
     check_profile_name: true,
     admin_list_profiles: true,
     admin_list_claim_requests: true,

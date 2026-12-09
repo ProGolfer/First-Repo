@@ -3330,6 +3330,7 @@
       </div>
       <div style="color:#54e86f;font-weight:950;text-transform:uppercase;font-size:11px;letter-spacing:.11em;margin:16px 0 8px;">📈 League</div>
       <div class="quick-nav-grid">
+        <button id="quick-nav-assistant" class="quick-nav-item" onclick="toggleQuickNav(false); MGCAssistant.open();"><span class="quick-nav-icon">💬</span><span>Assistant</span><small>Ask about stats, screens, or run a command</small></button>
         <button id="quick-nav-account" class="quick-nav-item" onclick="toggleQuickNav(false); MGCAccounts.open();"><span class="quick-nav-icon">✉️</span><span>Sign In / Account</span><small>Email sign-in &amp; golfer profile</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('profile')"><span class="quick-nav-icon">👤</span><span>My Profile</span><small>Personal league hub</small></button>
         <button class="quick-nav-item" onclick="quickNavGo('playersearch')"><span class="quick-nav-icon">🔎</span><span>Player Search</span><small>Find any career profile</small></button>
@@ -3841,6 +3842,7 @@
             <div class="rtg-grid">
               <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('alerts')"><span class="rtg-ic">🔔</span><b>Notifications</b><small>Test alerts and system check</small></button>
               <button type="button" class="rtg-tile rtg-quiet" onclick="MGCRunGame.go('backup')"><span class="rtg-ic">💾</span><b>Backup &amp; Restore</b><small>Save or restore the game</small></button>
+              <button type="button" id="rtg-assistant-tile" class="rtg-tile rtg-quiet" onclick="MGCAssistant.open()"><span class="rtg-ic">💬</span><b>Assistant</b><small>Ask, look up, or run a command</small></button>
               <button type="button" id="rtg-demo-tile" class="rtg-tile rtg-quiet" onclick="MGCDemo.tile()"><span class="rtg-ic">🎭</span><b>Demo Mode</b><small>Try it with fake golfers</small></button>
               <button type="button" class="rtg-tile rtg-quiet rtg-danger rtg-wide" onclick="MGCRunGame.go('cleanup')"><span class="rtg-ic">⚠️</span><b>Cleanup &amp; Reset</b><small>Clear data, start a new day</small></button>
             </div>
@@ -12839,5 +12841,7 @@ async function resetDailyGameIfNeeded() {
 <script src="mgc-notify.js"></script>
 <script src="mgc-rungame.js"></script>
 <script src="mgc-history.js"></script>
+<script src="mgc-assistant.js"></script>
+<script src="mgc-assistant-app.js"></script>
 </body>
 </html>

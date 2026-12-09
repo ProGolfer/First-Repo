@@ -38,6 +38,8 @@ async function setup() {
 test('P4 UI: admin sees Make admin / Remove admin, with a confirm, and the change sticks', async () => {
   const db = await setup();
   const admin = await signedIn(db, 'admin@example.test', 'Fake Admin', { admin: true });
+  // MGC-18: only the league owner can make or remove admins, so this admin is recorded as the owner
+  await db.query(`insert into public.league_owners (league_player_id) select league_player_id from public.golfer_accounts where auth_user_id = $1`, [admin.u.id]);
   const alpha = await signedIn(db, 'a@example.test', 'Fake Alpha');
   await admin.A.renderAdminProfiles();
   const html = admin.el('admin-profiles-content');
@@ -66,8 +68,25 @@ test('P4 UI: removing the last admin shows a plain message and changes nothing',
   await admin.A.renderAdminProfiles();
   const me = admin.A.state().adminRows.findIndex(r => r.name === 'Fake Admin');
   await admin.A.adminSetAdmin(me, false);
-  assert.match(admin.el('admin-profiles-content'), /at least one admin/);
+  // no owner on record here: since MGC-18 that is refused as owner-only (before it was "at least one admin")
+  assert.match(admin.el('admin-profiles-content'), /at least one admin|Only the league owner/);
   assert.equal((await db.query(`select is_admin from public.golfer_accounts where auth_user_id = $1`, [admin.u.id])).rows[0].is_admin, true);
+});
+
+test('P4 UI (+MGC-18): a co-admin who tries to add an admin gets the plain owner-only message', async () => {
+  const db = await pg.newDb();
+  await pg.applyMigrations(db, '20261127120000_phase3_register_today.sql');
+  const ob = makeBrowser(db); const ou = await ob.loginAs('owner@example.test');
+  await pg.rpc(db, ou, 'create_my_profile', ['Fake Owner']);
+  await db.query(`update public.golfer_accounts set is_admin = true`);
+  await pg.applyMigrations(db);
+  const co = await signedIn(db, 'co@example.test', 'Fake Co', { admin: true });
+  const alpha = await signedIn(db, 'a@example.test', 'Fake Alpha');
+  co.ctx.confirm = () => true;
+  await co.A.renderAdminProfiles();
+  await co.A.adminSetAdmin(co.A.state().adminRows.findIndex(r => r.name === 'Fake Alpha'), true);
+  assert.match(co.el('admin-profiles-content'), /Only the league owner \(Gabe\) can add or remove admins/);
+  assert.equal((await db.query(`select is_admin from public.golfer_accounts where auth_user_id = $1`, [alpha.u.id])).rows[0].is_admin, false);
 });
 
 test('P4 UI: owner shows the owner message if anyone tries to remove him', async () => {

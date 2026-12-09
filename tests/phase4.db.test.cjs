@@ -63,7 +63,7 @@ test('P4: the admin at install time becomes the owner; non-admins cannot make ad
   assert.equal(await isAdmin(db, a), false);
 });
 
-test('P4: admin makes another admin, who can then make and remove admins; everything is logged', async () => {
+test('P4 (+MGC-18): the owner makes another admin; since MGC-18 only the owner can make or remove admins; everything is logged', async () => {
   const { db, owner } = await setup();
   const a = await golfer(db, 'a@example.test', 'Fake Alpha');
   const b = await golfer(db, 'b@example.test', 'Fake Bravo');
@@ -74,8 +74,12 @@ test('P4: admin makes another admin, who can then make and remove admins; everyt
   const g = (await db.query('select admin_granted_by, admin_granted_at from public.golfer_accounts where auth_user_id = $1', [a.id])).rows[0];
   assert.equal(g.admin_granted_by, await lpOf(db, owner)); assert.ok(g.admin_granted_at);
   assert.equal((await pg.rpc(db, owner, 'admin_set_admin', [await lpOf(db, a), true])).result, 'unchanged');
-  await pg.rpc(db, a, 'admin_set_admin', [await lpOf(db, b), true]);
-  assert.equal((await pg.rpc(db, a, 'admin_set_admin', [await lpOf(db, b), false])).result, 'revoked');
+  // MGC-18: a co-admin can no longer make or remove admins (owner only)
+  assert.match(await pg.rpcErr(db, a, 'admin_set_admin', [await lpOf(db, b), true]), /not_owner/);
+  assert.equal(await isAdmin(db, b), false);
+  await pg.rpc(db, owner, 'admin_set_admin', [await lpOf(db, b), true]);
+  assert.match(await pg.rpcErr(db, a, 'admin_set_admin', [await lpOf(db, b), false]), /not_owner/);
+  assert.equal((await pg.rpc(db, owner, 'admin_set_admin', [await lpOf(db, b), false])).result, 'revoked');
   assert.equal(await isAdmin(db, b), false);
   // a removed admin really loses the admin functions
   assert.match(await pg.rpcErr(db, b, 'admin_captain_board'), /not_admin/);
@@ -89,7 +93,7 @@ test('P4: the owner (Gabe) can never lose admin, be unlinked or relinked away â€
   const a = await golfer(db, 'a@example.test', 'Fake Alpha');
   await pg.rpc(db, owner, 'admin_set_admin', [await lpOf(db, a), true]);
   const ownerLp = await lpOf(db, owner);
-  assert.match(await pg.rpcErr(db, a, 'admin_set_admin', [ownerLp, false]), /owner_protected/);
+  assert.match(await pg.rpcErr(db, a, 'admin_set_admin', [ownerLp, false]), /owner_protected|not_owner/);   // MGC-18: co-admins stop at not_owner
   assert.match(await pg.rpcErr(db, owner, 'admin_set_admin', [ownerLp, false]), /owner_protected/, 'not even by himself');
   assert.match(await pg.rpcErr(db, a, 'admin_unlink_profile', [ownerLp]), /owner_protected/);
   // even direct SQL as the database owner is stopped by the safety trigger
@@ -101,12 +105,12 @@ test('P4: the owner (Gabe) can never lose admin, be unlinked or relinked away â€
   assert.equal((await pg.rpc(db, owner, 'admin_set_admin', [await lpOf(db, a), false])).result, 'revoked');
 });
 
-test('P4: the last admin can never be removed (even with no owner on record)', async () => {
+test('P4: the last admin can never be removed (even with no owner on record; since MGC-18 nobody but an owner may even try)', async () => {
   const db = await pg.newDb(); await pg.applyMigrations(db);   // no admin at install -> no owner row
   const a = await golfer(db, 'a@example.test', 'Fake Alpha');
   await db.query(`update public.golfer_accounts set is_admin = true where auth_user_id = $1`, [a.id]);
   assert.equal(await count(db, 'league_owners'), 0);
-  assert.match(await pg.rpcErr(db, a, 'admin_set_admin', [await lpOf(db, a), false]), /last_admin/);
+  assert.match(await pg.rpcErr(db, a, 'admin_set_admin', [await lpOf(db, a), false]), /last_admin|not_owner/);
   await assert.rejects(db.query(`update public.golfer_accounts set is_admin = false`), /last_admin/);
   assert.match(await pg.rpcErr(db, a, 'admin_unlink_profile', [await lpOf(db, a)]), /last_admin/);
   assert.equal(await isAdmin(db, a), true);
