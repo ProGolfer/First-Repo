@@ -1,4 +1,6 @@
 // MGC-18 hybrid assistant: router, name matching, permissions, confirm-before-write, audit, AI stub.
+// MGC-19: admin commands live on the Admin Assistant surface (surface: 'admin'); these tests use it unless noted.
+// The regular (public) assistant's refusal/redirect is covered here and in assistant-admin.client.test.cjs.
 // Pure fake data. No network: global fetch / XMLHttpRequest are replaced with tripwires for the whole file.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -23,7 +25,7 @@ const ROLES = {
   guest: { isAdmin: false, isOwner: false, actor: 'Guest', verified: false, mode: 'guest' }
 };
 
-function makeEnv(roleName = 'owner') {
+function makeEnv(roleName = 'owner', surface = 'admin') {
   const calls = { announce: [], hole: [], setAdmin: [], log: [] };
   const holes = { '1:9': { submitted: true, par: 4, teamName: 'Team 1', playerScores: { g1: 4, g2: 5 } } };
   const env = {
@@ -52,6 +54,7 @@ function makeEnv(roleName = 'owner') {
       setAdmin: async (g, on) => { calls.setAdmin.push([g.id, on]); }
     }
   };
+  env.surface = surface;
   return { env, calls, a: Core.createAssistant(env) };
 }
 const type = (a, t) => a.parse(t).best && a.parse(t).best.type;
@@ -112,9 +115,9 @@ test('fallback offers suggestions; stats lookup is read-only', async () => {
   assert.equal(calls.log.length + calls.announce.length + calls.hole.length, 0);
 });
 
-test('permissions: golfers and guests are refused every admin command, nothing pending', async () => {
+test('permissions: golfers and guests are refused every admin command in the regular assistant, nothing pending', async () => {
   for (const r of ['golfer', 'guest']) {
-    const { a, calls } = makeEnv(r);
+    const { a, calls } = makeEnv(r, 'public');
     for (const t of ['post announcement: Hi | there', 'change Chad hole 9 to 5', 'show the audit log', 'list admins', 'make Chad an admin']) {
       const res = await a.handle(t);
       assert.equal(res.kind, 'refused', r + ': ' + t);
@@ -122,6 +125,13 @@ test('permissions: golfers and guests are refused every admin command, nothing p
     }
     assert.equal(a.pendingCount(), 0);
     assert.equal(calls.announce.length + calls.hole.length + calls.setAdmin.length + calls.log.length, 0);
+    // ...and in the Admin Assistant (if they ever reached it)
+    const adm = makeEnv(r, 'admin');
+    for (const t of ['post announcement: Hi | there', 'change Chad hole 9 to 5', 'show the audit log']) {
+      const res = await adm.a.handle(t);
+      assert.equal(res.kind, 'refused'); assert.match(res.text, /only for admins Gabe assigned/);
+    }
+    assert.equal(adm.a.pendingCount(), 0);
   }
 });
 
@@ -131,7 +141,8 @@ test('permissions: co-admins get admin commands but not admin management; owner 
   const ref = await co.a.handle('make Tee Tina an admin');
   assert.equal(ref.kind, 'refused'); assert.match(ref.text, /owner/);
   const pw = makeEnv('password');
-  assert.match((await pw.a.handle('make Tee Tina an admin')).text, /Sign in with your email/);
+  const pwr = await pw.a.handle('make Tee Tina an admin');            // password login: no Admin Assistant at all (MGC-19)
+  assert.equal(pwr.kind, 'refused'); assert.match(pwr.text, /signed in with their own email/);
   const own = makeEnv('owner');
   const card = await own.a.handle('make Tee Tina an admin');
   assert.equal(card.kind, 'confirm');
@@ -195,11 +206,11 @@ test('permission is re-checked at Confirm time', async () => {
   assert.equal(calls.hole.length + calls.log.length, 0);
 });
 
-test('audit: password admin is logged unverified; audit log lists entries newest first', async () => {
-  const { a, calls } = makeEnv('password');
+test('audit: entries carry the signed-in actor; audit log lists entries newest first', async () => {
+  const { a, calls } = makeEnv('coadmin');
   await a.confirm((await a.handle('post announcement: A | one')).id);
   await a.confirm((await a.handle('post announcement: B | two')).id);
-  assert.equal(calls.log[0].verified, false); assert.equal(calls.log[0].actor, 'Admin (password login)');
+  assert.equal(calls.log[0].verified, true); assert.equal(calls.log[0].actor, 'Birdie Barb');
   for (const k of ['action', 'subject', 'before', 'after', 'actor', 'verified', 'at']) assert.ok(k in calls.log[0], k);
   const list = await a.handle('show the audit log');
   assert.equal(list.kind, 'audit'); assert.equal(list.rows[0].subject, 'B');
