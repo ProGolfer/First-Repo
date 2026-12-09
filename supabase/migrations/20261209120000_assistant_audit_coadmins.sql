@@ -1,6 +1,6 @@
 -- ============================================================================================================
--- NOT APPLIED. MGC-18 — Assistant: audit log for assistant admin commands + owner-only co-admin management.
--- Do NOT apply to production (uwkmmrqnpnhlustrxees) without Gabe's explicit OK.
+-- MGC-18 — Assistant: audit log for assistant admin commands + owner-only co-admin management.
+-- Applied to production (uwkmmrqnpnhlustrxees) on Dec 9, 2026 (live version 20261209183519) with Gabe's OK ("I choose A"), in one transaction.
 -- ============================================================================================================
 -- ADDITIVE ONLY. No existing row in players, teams, scores, live_team_scores, settings, league_players,
 -- golfer_accounts, announcements or game_history is changed. Scoring, Best 3, payouts and leaderboards are untouched.
@@ -147,5 +147,6 @@ grant execute on function public.is_league_owner() to authenticated;
 --   drop function if exists public.admin_recent_actions(integer);
 --   drop function if exists public.admin_list_admins();
 --   drop function if exists public.is_league_owner();
---   then re-run section 4 of supabase/migrations/20261127140000_phase4_admins_captains.sql to restore the
---   any-admin admin_set_admin(). The new admin_audit_log columns can stay (nullable, unused by old code).
+--   then restore the any-admin admin_set_admin() from section 4 of the Phase 4 migration (a verbatim copy of the
+--   live pre-MGC-18 definition is in /workspace/mgc-audit/MGC-18-backup-*/admin_set_admin.before.sql).
+--   The new admin_audit_log columns and widened action check can stay (nullable / additive, unused by old code).

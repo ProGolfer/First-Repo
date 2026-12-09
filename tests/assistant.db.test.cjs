@@ -1,5 +1,5 @@
 'use strict';
-// MGC-18 pending migration (supabase/pending/20261209120000_assistant_audit_coadmins.sql, NOT applied live).
+// MGC-18 migration (supabase/migrations/20261209120000_assistant_audit_coadmins.sql, applied live Dec 9, 2026).
 // Throwaway PGlite database with fake golfers only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,24 +7,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const pg = require('./helpers/pg.cjs');
 
-const PENDING = path.join(__dirname, '../supabase/pending/20261209120000_assistant_audit_coadmins.sql');
+const PENDING = path.join(__dirname, '../supabase/migrations/20261209120000_assistant_audit_coadmins.sql');
 async function setup() {
   const db = await pg.newDb();
   await pg.applyMigrations(db, '20261127120000_phase3_register_today.sql');
   const owner = await pg.newUser(db, 'owner@example.test');
   await pg.rpc(db, owner, 'create_my_profile', ['Fake Owner']);
   await db.query(`update public.golfer_accounts set is_admin = true where auth_user_id = $1`, [owner.id]);
-  await pg.applyMigrations(db);
+  await pg.applyMigrations(db, '20261208999999');   // everything that was live before MGC-18
   return { db, owner };
 }
 async function golfer(db, email, name) { const u = await pg.newUser(db, email); await pg.rpc(db, u, 'create_my_profile', [name]); return u; }
 const lpOf = async (db, u) => (await db.query(`select league_player_id from public.golfer_accounts where auth_user_id = $1`, [u.id])).rows[0].league_player_id;
 const audit = async db => (await db.query(`select * from public.admin_audit_log order by id`)).rows;
 
-test('pending migration lives outside supabase/migrations and says NOT APPLIED', () => {
-  const src = fs.readFileSync(PENDING, 'utf8');
-  assert.match(src, /NOT APPLIED/);
-  assert.ok(!fs.readdirSync(path.join(__dirname, '../supabase/migrations')).some(f => f.includes('assistant')));
+test('the assistant migration is in supabase/migrations, sorts after the last live one, and keeps its undo notes', () => {
+  const files = fs.readdirSync(path.join(__dirname, '../supabase/migrations')).filter(f => f.endsWith('.sql')).sort();
+  assert.equal(files[files.length - 1], path.basename(PENDING));
+  assert.match(fs.readFileSync(PENDING, 'utf8'), /UNDO/);
 });
 
 test('applies cleanly on top of production migrations; existing audit rows untouched', async () => {
