@@ -255,3 +255,58 @@ test('AI slot stays off on the Admin Assistant; no network anywhere', async () =
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'netlify', 'mgc-admin-commands.js'), 'utf8');
   assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|supabase|\.rpc\(|api[_-]?key/i, 'plugin only calls the app adapters');
 });
+
+test('Gabe\'s sentence: confirm card shows the interpreted time, saves only on Confirm', async () => {
+  const { a, calls, state, log } = world('owner');
+  const card = await a.handle('Change the Saturday starting time to 1030 am');
+  assert.equal(card.kind, 'confirm');
+  assert.deepEqual(card.rows, [{ label: 'Saturday', before: 'Registration 6:00 AM · Tee 9:30 AM', after: 'Registration 6:00 AM · Tee 10:30 AM' }]);
+  assert.match(card.text, /I read "1030 am" as 10:30 AM \(tee time\)\./);
+  assert.doesNotMatch(card.text, /assumed/);
+  assert.match(card.text, /every Saturday/);
+  assert.equal(calls.length, 0, 'nothing saved before Confirm');
+  await a.confirm(card.id);
+  assert.equal(calls.find(c => c[0] === 'saveSchedule')[1].days.sat.start, '10:30');
+  assert.equal(log[0].action, 'schedule_change'); assert.equal(log[0].after.sat.start, '10:30');
+});
+
+test('a guessed AM/PM is shown on the card so a wrong guess is visible before Confirm', async () => {
+  const { a } = world('owner');
+  const am = await a.handle('saturday tee time 8');
+  assert.match(am.text, /I read "8" as 8:00 AM \(tee time\) — no AM\/PM given, so I assumed AM/);
+  assert.equal(am.rows[0].after, 'Registration 6:00 AM · Tee 8:00 AM');
+  const pm = await a.handle('saturday tee time 2');
+  assert.match(pm.text, /assumed PM/); assert.match(pm.rows[0].after, /Tee 2:00 PM/);
+  const exact = await a.handle('saturday tee time 8 pm');
+  assert.doesNotMatch(exact.text, /assumed/);
+});
+
+test('relative moves: push back / move up shift the tee time and show before -> after', async () => {
+  const { a, calls } = world('owner');
+  const later = await a.handle('push back saturday start 30 minutes');
+  assert.deepEqual(later.rows[0], { label: 'Saturday', before: 'Registration 6:00 AM · Tee 9:30 AM', after: 'Registration 6:00 AM · Tee 10:00 AM' });
+  const earlier = await a.handle('move saturday tee time up an hour');
+  assert.equal(earlier.rows[0].after, 'Registration 6:00 AM · Tee 8:30 AM');
+  const unclear = await a.handle('saturday tee time 30 minutes');
+  assert.ok(unclear.kind !== 'confirm'); assert.equal(calls.length, 0);
+  await a.confirm(later.id); assert.equal(calls.find(c => c[0] === 'saveSchedule')[1].days.sat.start, '10:00');
+});
+
+test('"not sure" suggests admin commands, and tapping a suggestion still stops at a Confirm card', async () => {
+  const { a, calls } = world('owner');
+  const r = await a.handle('uhh saturday maybe a later start like ten thirty ish or whatever');
+  const direct = r.kind === 'confirm';
+  if (!direct) {
+    assert.equal(r.kind, 'fallback');
+    assert.ok(r.chips.some(c => /Saturday tee time to 10:30 AM/.test(c)), JSON.stringify(r.chips));
+    for (const g of ["What's Chad's stats", 'Open the leaderboard', 'Rules', 'When does registration open']) assert.ok(!r.chips.includes(g));
+    const chip = r.chips.find(c => /Saturday tee time to 10:30 AM/.test(c));
+    const card = await a.handle(chip);
+    assert.equal(card.kind, 'confirm'); assert.equal(calls.length, 0);
+  }
+  const z = await a.handle('zzz');
+  assert.equal(z.kind, 'fallback'); assert.match(z.text, /admin commands/);
+  assert.ok(z.chips.includes('Show the schedule') && z.chips.every(c => !/leaderboard|stats/i.test(c)));
+  const e = await a.handle('');
+  assert.ok(e.chips && e.chips.every(c => !/leaderboard/i.test(c)), 'empty input also suggests admin commands');
+});

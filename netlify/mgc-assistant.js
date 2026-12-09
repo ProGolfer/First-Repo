@@ -182,7 +182,7 @@
     const raw = String(text || '').trim();
     const m = raw.match(/^\s*(?:please\s+)?(?:(?:post|send|make|create|publish|put up|add|write|share)\s+(?:an?\s+|this\s+|the\s+|new\s+)?(?:announcement|anouncement|annoucement|announcment|notice|message to everyone|league message)|announce)\b\s*(?:that\s+)?[:\-–—]?\s*([\s\S]*)$/i);
     if (!m) return null;
-    let body = (m[1] || '').trim().replace(/^["“](.*)["”]$/s, '$1').trim();
+    let body = (m[1] || '').trim().replace(/^(?:saying|that says|that reads|which says|stating|reading|with the message|to say)\s+/i, '').replace(/^["“](.*)["”]$/s, '$1').trim();
     let notify = false;
     const nm = body.match(/\s*(?:\(|\s)(?:and\s+)?(?:notify|push|alert)(?:\s+(?:everyone|phones|all))?\)?\s*$/i);
     if (nm) { notify = true; body = body.slice(0, nm.index).trim(); }
@@ -325,10 +325,15 @@
     }
 
     function suggestions() {
+      if (surface === 'admin' && typeof env.adminHelpChips === 'function') { try { return env.adminHelpChips().slice(0, 5); } catch (_) {} }
       return ["What's Chad's stats", 'Open the leaderboard', "Today's teams", 'Rules', 'When does registration open'];
     }
 
     function fallback(text, all) {
+      if (surface === 'admin' && typeof env.fallbackChips === 'function') {
+        let chips = null; try { chips = env.fallbackChips(text, all); } catch (_) {}
+        if (chips && chips.length) return { text: "I'm not sure what you meant" + (text ? ' by "' + String(text).slice(0, 60) + '"' : '') + '. Did you mean one of these admin commands? (Tap one — nothing changes until you Confirm.)', chips, kind: 'fallback' };
+      }
       const near = (all || []).filter(x => x.confidence >= 0.35).slice(0, 3).map(describeIntent).filter(Boolean);
       const lines = near.length ? near : suggestions();
       return { text: "I'm not sure what you meant" + (text ? ' by "' + String(text).slice(0, 60) + '"' : '') + '. Try one of these:', chips: lines, kind: 'fallback' };
