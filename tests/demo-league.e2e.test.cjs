@@ -45,13 +45,14 @@ test('demo league end to end: 12 golfers × 10 rounds, registration, captain, sc
   let shotN = 0;
   try {
     const page = await browser.newPage();
-    let dbRequests = [], outbound = [], writesOut = [];
+    let dbRequests = [], outbound = [], writesOut = [], netlifyToolbar = 0;
     const pageErrors = [];
     await page.setRequestInterception(true);
     page.on('request', r => {
       const u = r.url(), m = r.method();
       if (DB.test(u) && !/jsdelivr/.test(u)) { dbRequests.push(m + ' ' + new URL(u).pathname); return r.abort(); }
       if (OUTBOUND.test(u)) { outbound.push(m + ' ' + u.split('?')[0]); return r.abort(); }
+      if (/^https:\/\/(app\.netlify\.com|netlify-cdp-loader\.netlify\.app|sessions\.bugsnag\.com)\//.test(u)) { netlifyToolbar++; return r.abort(); }   // Netlify's deploy-preview toolbar (previews only, not the app)
       if (!/^(GET|HEAD|OPTIONS)$/.test(m)) { writesOut.push(m + ' ' + u.split('?')[0]); return r.abort(); }
       if (/open-meteo|fonts\.g/.test(u)) return r.abort();
       r.continue();
@@ -212,7 +213,7 @@ test('demo league end to end: 12 golfers × 10 rounds, registration, captain, sc
     assert.equal(live.demoClient, false);
     assert.notEqual(live.remote, false);
     assert.ok(dbRequests.length > 0, 'the live page still talks to its real database as before (aborted by this test)');
-    if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'isolation.json'), JSON.stringify({ base, demo: { dbRequests: 0, outbound: 0, writes: 0, nightlyWritesInMemory: [...new Set(nightly.filter(o => !o.startsWith('select')))] },
+    if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'isolation.json'), JSON.stringify({ base, demo: { dbRequests: 0, outbound: 0, writes: 0, netlifyPreviewToolbarRequestsAborted: netlifyToolbar, nightlyWritesInMemory: [...new Set(nightly.filter(o => !o.startsWith('select')))] },
       live: { demoActive: false, requestsAttemptedAndAborted: dbRequests.length, methods: [...new Set(dbRequests.map(r => r.split(' ')[0]))] } }, null, 2));
   } finally {
     await browser.close();
