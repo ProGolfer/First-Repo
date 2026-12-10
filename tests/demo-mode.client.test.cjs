@@ -93,7 +93,7 @@ test('the network fence: the league database, its websocket, beacons and its Goo
   const csv = await sheet.text();
   assert.equal(b.calls.fetch.length, 0);
   const names = csv.split('\n').slice(1).map(l => l.split(',')[0]);
-  assert.ok(names.length >= 16);
+  assert.equal(names.length, 12);
   names.forEach(n => assert.ok(b.demo.GOLFERS.some(g => g.name === n), 'not a fake golfer: ' + n));
   // anything else (fonts, weather) is left alone
   await ctx.fetch('https://api.open-meteo.com/v1/forecast');
@@ -203,11 +203,11 @@ function freshWithRealEngine() {
   return { b, env, db: b.demo._gen.freshDb(env, new Date('2026-12-07T19:00:00Z')) };
 }
 
-test('demo golfers: 20 obviously fake names, skill from a scratch-ish 74 to a 104 average, group average about 87', () => {
+test('demo golfers: 12 obviously fake names, skill from a scratch-ish 74 to a 104 average, group average about 87', () => {
   const { b } = freshWithRealEngine();
   const G = b.demo.GOLFERS;
-  assert.equal(G.length, 20);
-  assert.equal(new Set(G.map(g => g.id)).size, 20);
+  assert.equal(G.length, 12);
+  assert.equal(new Set(G.map(g => g.id)).size, 12);
   const avg = G.reduce((a, g) => a + 72 + g.hcp, 0) / G.length;
   assert.ok(avg >= 85 && avg <= 90, 'expected group average 85–90, got ' + avg);
 });
@@ -252,10 +252,10 @@ test('seed data: fake history built with the app\'s own scoring and payout code'
   const T = db.tables;
   assert.equal(T.teams.length, 8);
   assert.equal(T.players.length, 0);                   // fresh: nobody signed up today
-  assert.equal(T.league_players.length, 20);
+  assert.equal(T.league_players.length, 12);
   assert.equal(T.settings.find(s => s.key === 'app').registration_closed, false);
   const rows = T.game_history;
-  assert.ok(rows.length >= 120 && rows.length <= 200, 'history rows ' + rows.length);
+  assert.equal(rows.length, 120, 'history rows: 12 golfers × 10 rounds');
   const names = new Set(b.demo.GOLFERS.map(g => g.name));
   rows.forEach(r => assert.ok(names.has(r.player_name), 'unexpected name ' + r.player_name));
   rows.forEach(r => { assert.ok(r.stroke_score >= 72 && r.stroke_score <= 105, 'round ' + r.stroke_score); assert.equal(r.round_score, r.stroke_score); });
@@ -282,7 +282,7 @@ test('seed data: fake history built with the app\'s own scoring and payout code'
   // the fake legacy-sheet averages match the history
   const csv = b.demo._gen.legacySheetCsv(rows).split('\n');
   assert.equal(csv[0], 'Player,Rounds,Last Round,Avg');
-  assert.equal(csv.length, 21);
+  assert.equal(csv.length, 13);
 });
 
 test('PROTECTED: the scoring engine is not copied or edited by demo mode', () => {

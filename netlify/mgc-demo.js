@@ -24,16 +24,19 @@
   const FALLBACK_PARS = [4, 4, 5, 3, 4, 3, 4, 4, 5, 5, 4, 4, 3, 4, 4, 3, 4, 5];
 
   // ------------------------------------------------------------------------------------------------ fake golfers
-  // 20 obviously fake golfers. hcp = how many strokes over par (72) they usually shoot. Mean 15.45 → average ≈ 87.5.
+  // The demo league: 12 obviously fictional golfers (golf-pun names, no real people, no emails).
+  // hcp = how many strokes over par (72) they usually shoot. Mean 14.7 → league average ≈ 86.7.
+  // Ids are permanent (same scheme as before): golfer n is always 'd3300000-0000-4000-8000-' + n padded to 11 digits.
   const GOLFERS = [
-    ['Birdie Barb', 2], ['Eagle Eddie', 5], ['Par-Fect Paula', 7], ['Ace Annie', 8], ['Fairway Fran', 9],
-    ['Putter Pete', 10], ['Chip Shotz', 11], ['Links Larry', 12], ['Chad Carter', 13], ['Tee Tina', 14],
-    ['Green Gary', 15], ['Sandy Trap', 16], ['Slice Sally', 17], ['Hook Henry', 18], ['Mulligan Mike', 20],
-    ['Divot Dave', 22], ['Rough Randy', 24], ['Bogey Bob', 26], ['Duffer Dan', 28], ['Shank Shawn', 32]
+    ['Birdie Barb', 2], ['Eagle Eddie', 6], ['Par-Fect Paula', 8], ['Ace Annie', 10], ['Fairway Fran', 12],
+    ['Putter Pete', 14], ['Chip Shotz', 15], ['Tee Tina', 17], ['Sandy Trap', 19], ['Hook Henry', 21],
+    ['Mulligan Mike', 24], ['Bogey Bob', 28]
   ].map((g, i) => ({
     id: 'd3300000-0000-4000-8000-' + String(100000000000 + i + 1).slice(1),
     name: g[0], hcp: g[1], n: i + 1
   }));
+  const ROUNDS = 10;        // completed rounds already in the demo league's history (today is round 11)
+  const DB_VERSION = 2;     // bump to throw away an older saved demo (e.g. the 20-golfer one) and reseed
   const DEFAULT_HCP = 16;   // walk-ups typed in by a visitor
 
   // ------------------------------------------------------------------------------------------------ pure data generation
@@ -124,22 +127,26 @@
   }
 
   // Ten past Saturdays of fake rounds, built with the page's own scoring + payout functions.
-  function buildHistory(env, now) {
+  // Every golfer plays every round: 12 golfers → 3 teams of 4, teams re-drawn each week.
+  // Returns the history rows the app reads, plus the hole-by-hole cards they were computed from (demo-only record).
+  function buildHistory(env, now) { return buildSeason(env, now).rows; }
+  function buildSeason(env, now) {
     const pars = env.pars || FALLBACK_PARS;
     const toPts = env.scoreToPoints, best3 = env.calculateHolePointsForScores, pay = env.calculateMoneyGamePayouts;
     const rng = mulberry32(20261207);
-    const dates = lastSaturdays(env.weeks || 10, now || new Date()).reverse();
-    const rows = [];
+    const dates = lastSaturdays(env.weeks || ROUNDS, now || new Date()).reverse();
+    const rows = [], cards = [];
     let id = 0;
     dates.forEach((date, di) => {
-      let field = GOLFERS.filter(() => rng() < 0.82);
-      if (field.length < 16) field = GOLFERS.slice(0, 16 + (di % 5));
-      field = field.slice().sort(() => rng() - 0.5);
+      const field = GOLFERS.map(g => ({ g, k: rng() })).sort((a, b) => a.k - b.k).map(x => x.g);   // everyone plays; seeded shuffle
       const nTeams = Math.min(8, Math.max(2, Math.ceil(field.length / 4)));
       const teams = Array.from({ length: nTeams }, (_, i) => ({ id: i + 1, members: [] }));
       field.forEach((g, i) => teams[i % nTeams].members.push(g));
       const rounds = {};
       field.forEach(g => { rounds[g.id] = genRound(g.hcp, rng, pars); });
+      cards.push({ round: di + 1, game_date: date, pot: field.length * 20,
+        teams: teams.map(t => ({ team_id: t.id, captain_id: t.members[0].id, player_ids: t.members.map(m => m.id) })),
+        scores: Object.fromEntries(field.map(g => [g.id, rounds[g.id].scores.slice()])) });
       const teamRows = teams.map(t => {
         let front = 0, back = 0;
         for (let h = 0; h < 18; h++) {
@@ -176,7 +183,7 @@
         });
       });
     });
-    return rows;
+    return { rows, cards };
   }
   // Same fields the app writes when a round is finalized (used only if the page's builder is not available).
   function localPayload(i, dateKey) {
@@ -224,7 +231,7 @@
 
   function freshDb(env, now) {
     const t0 = (now || new Date()).toISOString();
-    const db = { v: 1, seq: {}, tables: {} };
+    const db = { v: DB_VERSION, seq: {}, tables: {} };
     TABLES.forEach(t => { db.tables[t] = []; });
     for (let n = 1; n <= 8; n++) {
       db.tables.teams.push({ id: n, team_number: n, captain_id: null, team_name: null, team_score: null, score_submitted_at: null,
@@ -233,14 +240,16 @@
     db.seq.teams = 8;
     db.tables.settings.push({
       key: 'app', value: null, game_started: false, game_ended: false, cutoff_time: '23:59', open_time: '00:00', registration_closed: false,
-      team_mode: 'auto', num_teams: 4, teams_submitted: false, draft_mode: 'down_down_up', draft_first_team: 1, draft_custom_sequence: '',
+      team_mode: 'auto', num_teams: 3, teams_submitted: false, draft_mode: 'down_down_up', draft_first_team: 1, draft_custom_sequence: '',
       draft_default_mode: 'down_down_up', draft_default_first_team: 1, draft_default_custom_sequence: '', updated_at: t0
     });
     GOLFERS.forEach(g => {
       db.tables.league_players.push({ id: g.id, name: g.name, normalized_name: g.name.toLowerCase(), active: true, created_at: t0, updated_at: t0 });
     });
-    const hist = buildHistory(env, now);
+    const season = buildSeason(env, now);
+    const hist = season.rows;
     db.tables.game_history = hist;
+    db.demo_cards = season.cards;         // hole-by-hole cards behind the history (demo-only; the app has no table for these)
     db.seq.game_history = hist.length;
     if (env.scheduleJson) db.tables.settings.push({ key: 'weekly_schedule', value: env.scheduleJson, updated_at: t0 });
     return db;
@@ -296,7 +305,7 @@
     });
   }
 
-  function makeStore(getDb, save, emit) {
+  function makeStore(getDb, save, emit, onExec) {
     function error(code, message) { return { data: null, error: { code, message, details: null, hint: null }, count: null, status: 400, statusText: 'Bad Request' }; }
     function ok(data) { return { data, error: null, count: null, status: 200, statusText: 'OK' }; }
 
@@ -326,6 +335,7 @@
     }
 
     function exec(q) {
+      if (onExec) { try { onExec(q.table, q.op); } catch (_) {} }
       const db = getDb();
       const rows = db.tables[q.table] || (db.tables[q.table] = []);
       const match = row => q.filters.every(f => f(row)) ;
@@ -432,7 +442,7 @@
   // ------------------------------------------------------------------------------------------------ boot
   const api = {
     active: false, blocked: [], realClientCalls: 0, GOLFERS,
-    _gen: { mulberry32, genRound, buildHistory, lastSaturdays, legacySheetCsv, freshDb, makeStore, tilted, sampleDiff, FALLBACK_PARS, DEFAULT_HCP },
+    ROUNDS, _gen: { mulberry32, genRound, buildHistory, buildSeason, lastSaturdays, legacySheetCsv, freshDb, makeStore, tilted, sampleDiff, FALLBACK_PARS, DEFAULT_HCP },
     hcpFor(player) {
       if (!player) return DEFAULT_HCP;
       const byId = GOLFERS.find(g => g.id === String(player.league_player_id || ''));
@@ -547,7 +557,7 @@
 
   // ---- 3. the fake database client
   let dbObj = null;
-  function loadSaved() { try { const raw = demoLS.getItem(DB_KEY); return raw ? JSON.parse(raw) : null; } catch (_) { return null; } }
+  function loadSaved() { try { const raw = demoLS.getItem(DB_KEY); const d = raw ? JSON.parse(raw) : null; return d && d.v === DB_VERSION ? d : null; } catch (_) { return null; } }
   function pageEnv() {
     const env = {};
     const pick = (name, get) => { try { const v = get(); if (typeof v === 'function') env[name] = v; } catch (_) {} };
@@ -593,7 +603,9 @@
       setTimeout(() => { try { h.cb({ schema: 'public', table, eventType: type, commit_timestamp: new Date().toISOString(), new: row ? clone(row) : {}, old: old ? clone(old) : {}, errors: null }); } catch (_) {} }, 0);
     }));
   }
-  const store = makeStore(getDbObj, persist, emit);
+  // Every read/write the app makes in demo lands here (in memory). Kept as a list so tests can prove where writes went.
+  api.ops = [];
+  const store = makeStore(getDbObj, persist, emit, (table, op) => { if (api.ops.length < 5000) api.ops.push(op + ' ' + table); });
 
   function makeChannel() {
     const ch = { handlers: [] };
@@ -634,12 +646,12 @@
   // ---- 4. banner, tools sheet, and the "I am" switcher
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const css = `
-body.mgc-demo{padding-top:62px !important}
-#mgc-demo-bar{position:fixed;top:0;left:0;right:0;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:8px 10px;background:linear-gradient(90deg,#7c3aed,#c026d3);color:#fff;font:700 13px/1.25 system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.4)}
-#mgc-demo-bar b{background:#fff;color:#7c3aed;border-radius:6px;padding:2px 7px;letter-spacing:.08em;font-weight:900}
-#mgc-demo-bar span{flex:1;min-width:0}
-#mgc-demo-bar button{border:0;border-radius:9px;padding:8px 10px;font:800 13px system-ui,sans-serif;background:rgba(255,255,255,.2);color:#fff;white-space:nowrap}
-#mgc-demo-bar button.pri{background:#fff;color:#7c3aed}
+body.mgc-demo{padding-top:28px !important}
+#mgc-demo-bar{position:fixed;top:0;left:0;right:0;z-index:2147483000;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:0 8px;background:rgba(46,16,101,.92);color:#e9d5ff;font:600 11px/1 system-ui,sans-serif;border-bottom:1px solid rgba(192,132,252,.35)}
+#mgc-demo-bar b{color:#f5d0fe;letter-spacing:.12em;font-weight:900;font-size:10px}
+#mgc-demo-bar span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
+#mgc-demo-bar button{border:1px solid rgba(216,180,254,.4);border-radius:999px;padding:3px 9px;font:700 11px system-ui,sans-serif;background:transparent;color:#f3e8ff;white-space:nowrap}
+#mgc-demo-bar button.pri{background:rgba(192,132,252,.22)}
 #mgc-demo-sheet{position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}
 #mgc-demo-sheet.open{display:flex}
 #mgc-demo-sheet .box{width:min(560px,100%);max-height:88vh;overflow:auto;background:#0b1220;color:#f1f5f9;border-radius:18px 18px 0 0;padding:14px 14px 22px;font:600 14px/1.35 system-ui,sans-serif;border-top:3px solid #c026d3}
@@ -654,7 +666,7 @@ body.mgc-demo{padding-top:62px !important}
 .mgc-demo-fill{margin:12px 0;padding:10px;border:1px dashed #c026d3;border-radius:12px;background:rgba(192,38,211,.08)}
 .mgc-demo-fill button{margin:4px 6px 4px 0;border:0;border-radius:10px;padding:10px 12px;background:#6d28d9;color:#fff;font:800 13px system-ui,sans-serif}
 body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mgc-admin-captains,body.mgc-demo #mgc-admin-registration{display:none !important}
-@media (min-width:1100px){body.mgc-demo{padding-top:62px !important}}
+@media (min-width:1100px){body.mgc-demo{padding-top:28px !important}}
 `;
   function addStyle() { if (!doc || doc.getElementById('mgc-demo-css')) return; const s = doc.createElement('style'); s.id = 'mgc-demo-css'; s.textContent = css; (doc.head || doc.documentElement).appendChild(s); }
 
@@ -675,7 +687,7 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
     await reload();
     const have = new Set(app().players.map(p => String(p.league_player_id || '')));
     const todo = GOLFERS.filter(g => !have.has(g.id)).slice(0, count);
-    if (!todo.length) return 'All 20 demo golfers are already signed up.';
+    if (!todo.length) return 'All ' + GOLFERS.length + ' demo golfers are already signed up.';
     // The same table write a signed-in golfer's "Register to Play Today" makes: approved, linked to their profile.
     for (const g of todo) {
       await fakeClient.from('players').insert([{ name: g.name, league_player_id: g.id, course: 'Cliffside Golf Club', status: 'approved', team: null, is_captain: false, registered_at: new Date().toISOString() }]);
@@ -808,9 +820,9 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
     const opts = ['<option value="">League admin (no golfer)</option>'].concat(players.map(p =>
       '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.is_captain ? ' — captain' : '') + (p.team ? ' (' + esc(root.getTeamName ? root.getTeamName(p.team) : 'Team ' + p.team) + ')' : '') + '</option>'));
     return '<div class="box">' +
-      '<h3>🎭 Demo tools</h3><small>Fake golfers only. Nothing here touches the real league.</small>' +
-      '<h4>Walk a game day</h4>' +
-      '<div class="row"><button class="go" data-d="signup">1 · Sign up 16 golfers</button><button data-d="signup4">+ 4 more</button></div>' +
+      '<h3>🎭 Demo league</h3><small>12 fictional golfers with ' + ROUNDS + ' rounds already played. Nothing here touches the real league.</small>' +
+      '<h4>Play round ' + (ROUNDS + 1) + ' (today)</h4>' +
+      '<div class="row"><button class="go" data-d="signup">1 · Sign up all ' + GOLFERS.length + ' golfers</button></div>' +
       '<div class="row"><button class="go" data-d="teams">2 · Pick captains &amp; teams</button></div>' +
       '<div class="row"><button class="go" data-d="fill">3 · 🎲 Auto-fill all scorecards</button><button class="go" data-d="submit">4 · Submit team scores</button></div>' +
       '<div class="row"><button class="go" data-d="finalize">5 · Finalize round</button><button data-d="go:money">See payouts</button></div>' +
@@ -819,7 +831,7 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
       '<div class="row"><button data-d="go:rtg:registration">Registration (open / close)</button><button data-d="go:rtg:players">Players</button><button data-d="go:rtg:teams">Teams &amp; captains</button>' +
       '<button data-d="go:myteam">Live scorecard</button><button data-d="go:money">Money Game</button><button data-d="go:history">History</button><button data-d="go:season">Season</button><button data-d="go:admin">Run the Game</button></div>' +
       '<h4>View the app as</h4><div class="row"><select id="mgc-demo-as">' + opts.join('') + '</select><button data-d="as">Switch</button></div>' +
-      '<h4>Demo</h4><div class="row"><button class="warn" data-d="reset">↺ Reset demo to fresh</button><button class="warn" data-d="exit">Exit demo</button><button data-d="close">Close</button></div>' +
+      '<h4>Demo</h4><div class="row"><button class="warn" data-d="reset">↺ Reset demo</button><button class="warn" data-d="exit">Exit demo</button><button data-d="close">Close</button></div>' +
       '</div>';
   }
   function sheet() {
@@ -833,12 +845,11 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
         try {
           if (d === 'close') return closeTools();
           if (d === 'exit') return api.exit();
-          if (d === 'reset') { if (root.confirm && !root.confirm('Reset the demo? Everything you did in it will be cleared.')) return; return api.reset(); }
+          if (d === 'reset') { if (root.confirm && !root.confirm('Reset demo? Everything you did is cleared and the league goes back to its ' + ROUNDS + ' played rounds.')) return; return api.reset(); }
           if (d.indexOf('go:') === 0) return go(d.slice(3));
           say('Working…');
           let m = '';
-          if (d === 'signup') m = await signUp(16);
-          else if (d === 'signup4') m = await signUp(4);
+          if (d === 'signup') m = await signUp(GOLFERS.length);
           else if (d === 'teams') m = await pickTeams();
           else if (d === 'fill') m = await fillAllTeams();
           else if (d === 'submit') m = await submitAllTeams();
@@ -873,7 +884,8 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
     addStyle();
     doc.body.classList.add('mgc-demo');
     const bar = doc.createElement('div'); bar.id = 'mgc-demo-bar';
-    bar.innerHTML = '<b>DEMO</b><span>Fake golfers · nothing is saved</span><button class="pri" id="mgc-demo-tools-btn">Demo tools</button><button id="mgc-demo-exit-btn">Exit</button>';
+    bar.setAttribute('role', 'status');
+    bar.innerHTML = '<b>DEMO MODE</b><span>Fictional league · nothing is saved</span><button class="pri" id="mgc-demo-tools-btn">Tools</button><button id="mgc-demo-exit-btn">Exit</button>';
     doc.body.insertBefore(bar, doc.body.firstChild);
     doc.getElementById('mgc-demo-tools-btn').addEventListener('click', openTools);
     doc.getElementById('mgc-demo-exit-btn').addEventListener('click', api.exit);
