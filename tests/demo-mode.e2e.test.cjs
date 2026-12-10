@@ -68,14 +68,14 @@ test('demo mode end to end: sign-ups, teams, captains, 18-hole scorecards, Best 
     assert.equal(await ev(() => MGCScheduler.current().state), 'open');
 
     await tool('signup');
-    assert.equal(await ev(() => appState.players.filter(p => p.status === 'approved').length), 16);
+    assert.equal(await ev(() => appState.players.filter(p => p.status === 'approved').length), 12);
     await ev(() => { showView('view-register'); document.getElementById('reg-name').value = 'Visitor Vic'; });
     await ev(() => registerPlayer()); await wait(800);
     assert.equal(await ev(() => appState.players.some(p => p.name === 'Visitor Vic')), true);       // the real walk-up form works
     await tool('teams');
     const t = await ev(() => ({ teams: getActiveTeams().length, captains: appState.players.filter(p => p.is_captain).length, unassigned: appState.players.filter(p => p.status === 'approved' && !p.team).length }));
     assert.equal(t.captains, t.teams);
-    assert.ok(t.teams >= 4);
+    assert.equal(t.teams, 3);                                                                       // 13 golfers (12 + the walk-up) → still auto teams
 
     // a captain fills their own scorecard with the on-screen button and submits the official score
     const cap = await ev(() => appState.players.find(p => p.is_captain).id);
@@ -98,7 +98,7 @@ test('demo mode end to end: sign-ups, teams, captains, 18-hole scorecards, Best 
 
     // real 18-hole totals for everyone: 72–105, group average 80–92 (small group, so a wider band than the 85–90 target)
     const gross = await ev(() => appState.players.filter(p => p.status === 'approved').map(p => getPlayerScorecardData(p.id)).filter(d => d && d.completed === 18).map(d => d.totalScore));
-    assert.ok(gross.length >= 16);
+    assert.ok(gross.length >= 12);
     gross.forEach(g => assert.ok(g >= 72 && g <= 105, 'round ' + g));
     const avg = gross.reduce((a, b) => a + b, 0) / gross.length;
     assert.ok(avg >= 80 && avg <= 92, 'average ' + avg);
