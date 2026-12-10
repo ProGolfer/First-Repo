@@ -90,8 +90,8 @@ test('every golfer has exactly 10 completed rounds on the last 10 Saturdays; 3 t
     assert.equal(new Set(c.teams.flatMap(t => t.player_ids)).size, 12);
     Object.values(c.scores).forEach(s => { assert.equal(s.length, 18); s.forEach(x => assert.ok(Number.isInteger(x) && x >= 1)); });
   });
-  // registration is fresh for round 11: nobody signed up yet, auto team mode → 12 golfers make 3 teams
-  assert.equal(db.tables.players.length, 0);
+  // round 11 starts set up: all 12 signed up and approved, auto team mode → 3 teams
+  assert.equal(db.tables.players.length, 12);
   const app = db.tables.settings.find(s => s.key === 'app');
   assert.equal(app.team_mode, 'auto');
   assert.equal(app.registration_closed, false);
@@ -165,7 +165,7 @@ test('Reset demo restores the same baseline: rebuilding gives identical golfers,
   const strip = rs => rs.map(r => { const o = { ...r }; delete o.created_at; delete o.finalized_at; return o; });
   assert.deepEqual(strip(a.db.tables.game_history), strip(b.db.tables.game_history));
   assert.deepEqual(a.db.demo_cards, b.db.demo_cards);
-  assert.match(DEMO_SRC, /const DB_VERSION = 2;/);        // an older saved demo (the 20-golfer one) is thrown away and reseeded
+  assert.match(DEMO_SRC, /const DB_VERSION = 3;/);        // an older saved demo (the 20-golfer one) is thrown away and reseeded
 });
 
 test('the demo indicator is a slim strip, and the tools say Sign up all 12 / Reset demo', () => {

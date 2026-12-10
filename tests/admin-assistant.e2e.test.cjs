@@ -47,6 +47,8 @@ test('Admin Assistant in Demo: visibility per role, confirm-before-write, regula
     await wait(1200);
     await tool('signup'); await tool('teams');
 
+    // owner: the demo now links this device to a captain by default, so switch to the owner with the demo "view as" chip
+    await viewAs('owner');
     // owner (demo default): both buttons; gold admin panel opens
     await ev(() => MGCAssistant.refreshButtons());
     assert.equal(await shown('mgc-asst-fab'), true); assert.equal(await shown('mgc-admin-asst-fab'), true);

@@ -36,7 +36,7 @@
     name: g[0], hcp: g[1], n: i + 1
   }));
   const ROUNDS = 10;        // completed rounds already in the demo league's history (today is round 11)
-  const DB_VERSION = 2;     // bump to throw away an older saved demo (e.g. the 20-golfer one) and reseed
+  const DB_VERSION = 3;     // bump to throw away an older saved demo (e.g. the 20-golfer one) and reseed
   const DEFAULT_HCP = 16;   // walk-ups typed in by a visitor
 
   // ------------------------------------------------------------------------------------------------ pure data generation
@@ -213,6 +213,42 @@
     return lines.join('\n');
   }
 
+  // Round 11 (today) starts ready: every demo golfer is signed up and approved, on one of 3 teams with a captain,
+  // rosters submitted so Live Scoring is open. Same snake draft (strongest first) the demo "Pick captains & teams" tool uses.
+  const todayPlayerId = n => 'd3310000-0000-4000-8000-' + String(100000000000 + n).slice(1);
+  function todayRoster(at) {
+    const sorted = GOLFERS.slice().sort((a, b) => a.hcp - b.hcp);
+    const nTeams = 3;
+    const teams = Array.from({ length: nTeams }, (_, i) => ({ id: i + 1, members: [] }));
+    sorted.slice(0, nTeams).forEach((g, i) => teams[i].members.push(g));
+    let dir = 1, t = 0;
+    sorted.slice(nTeams).forEach(g => {
+      teams[t].members.push(g);
+      t += dir;
+      if (t >= nTeams) { t = nTeams - 1; dir = -1; }
+      if (t < 0) { t = 0; dir = 1; }
+    });
+    const rows = [], caps = {};
+    teams.forEach(tm => tm.members.forEach((g, i) => {
+      if (i === 0) caps[tm.id] = todayPlayerId(g.n);
+      rows.push({ id: todayPlayerId(g.n), name: g.name, league_player_id: g.id, course: 'Cliffside Golf Club', status: 'approved',
+        team: tm.id, is_captain: i === 0, registered_at: at, device_token: null });
+    }));
+    return { rows, caps };
+  }
+  function seedTodayRoster(db, at) {
+    const r = todayRoster(at);
+    db.tables.players = r.rows;
+    db.tables.teams.forEach(tm => {
+      if (r.caps[tm.id]) { tm.captain_id = r.caps[tm.id]; tm.roster_submitted = true; tm.roster_submitted_at = at; }
+    });
+    const app = db.tables.settings.find(s => s.key === 'app');
+    if (app) { app.teams_submitted = true; app.game_started = true; }
+    db.demo_today = todayKeyOf(new Date(at));
+  }
+  const pad2 = n => String(n).padStart(2, '0');
+  const todayKeyOf = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+
   // ------------------------------------------------------------------------------------------------ fake database
   const TABLES = ['players', 'teams', 'settings', 'league_players', 'player_profiles', 'game_history', 'live_team_scores',
     'notifications', 'announcements', 'activity_log', 'season_awards', 'special_awards', 'scores', 'daily_captains'];
@@ -250,6 +286,7 @@
     const hist = season.rows;
     db.tables.game_history = hist;
     db.demo_cards = season.cards;         // hole-by-hole cards behind the history (demo-only; the app has no table for these)
+    seedTodayRoster(db, t0);              // round 11 is ready to play: 12 signed up + approved, 3 teams of 4 with captains, rosters submitted
     db.seq.game_history = hist.length;
     if (env.scheduleJson) db.tables.settings.push({ key: 'weekly_schedule', value: env.scheduleJson, updated_at: t0 });
     return db;
@@ -577,9 +614,30 @@
       return JSON.stringify(s);
     } catch (_) { return null; }
   }
+  const PLAY_KEY = '__play_as';          // demo-only: which golfer this device plays as (a league id, or 'admin')
+  // A demo opened on a later day: yesterday's roster and rosters were cleared by the app's own daily reset (in memory).
+  // Put today's round back the way the demo starts, so the sales demo is never a dead end.
+  function rolloverToday(db) {
+    const today = todayKeyOf(new Date());
+    if (!db) return false;
+    if (db.demo_today === today && (db.tables.players || []).length) return false;
+    db.demo_today = today;
+    if (!(db.tables.players || []).length) {
+      seedTodayRoster(db, new Date().toISOString());
+    } else {
+      const start = new Date(); start.setHours(0, 0, 0, 0);
+      const at = new Date().toISOString();
+      db.tables.players.forEach(p => { if (!p.registered_at || new Date(p.registered_at) < start) p.registered_at = at; });
+      const used = new Set(db.tables.players.map(p => Number(p.team)).filter(Boolean));
+      db.tables.teams.forEach(tm => { if (used.has(Number(tm.id))) { tm.roster_submitted = true; tm.roster_submitted_at = at; } });
+    }
+    persist();
+    return true;
+  }
   function getDbObj() {
     if (dbObj) return dbObj;
     dbObj = loadSaved();
+    if (dbObj) rolloverToday(dbObj);
     if (!dbObj) {
       const env = pageEnv();
       if (!env.scoreToPoints || !env.calculateHolePointsForScores || !env.calculateMoneyGamePayouts) {
@@ -647,7 +705,7 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const css = `
 body.mgc-demo{padding-top:28px !important}
-#mgc-demo-bar{position:fixed;top:0;left:0;right:0;z-index:2147483000;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:0 8px;background:rgba(46,16,101,.92);color:#e9d5ff;font:600 11px/1 system-ui,sans-serif;border-bottom:1px solid rgba(192,132,252,.35)}
+#mgc-demo-bar{position:fixed;top:0;left:0;right:0;z-index:2147483000;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:0 8px;background:#2e1065;color:#e9d5ff;font:600 11px/1 system-ui,sans-serif;border-bottom:1px solid rgba(192,132,252,.35)}
 #mgc-demo-bar b{color:#f5d0fe;letter-spacing:.12em;font-weight:900;font-size:10px}
 #mgc-demo-bar span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
 #mgc-demo-bar button{border:1px solid rgba(216,180,254,.4);border-radius:999px;padding:3px 9px;font:700 11px system-ui,sans-serif;background:transparent;color:#f3e8ff;white-space:nowrap}
@@ -666,6 +724,9 @@ body.mgc-demo{padding-top:28px !important}
 .mgc-demo-fill{margin:12px 0;padding:10px;border:1px dashed #c026d3;border-radius:12px;background:rgba(192,38,211,.08)}
 .mgc-demo-fill button{margin:4px 6px 4px 0;border:0;border-radius:10px;padding:10px 12px;background:#6d28d9;color:#fff;font:800 13px system-ui,sans-serif}
 body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mgc-admin-captains,body.mgc-demo #mgc-admin-registration{display:none !important}
+body.mgc-demo .quick-nav-panel{top:36px !important;max-height:calc(100vh - 44px) !important}
+body.mgc-demo #view-money-central > .header{top:36px !important}
+body.mgc-demo .admin-sidebar{top:36px !important}
 @media (min-width:1100px){body.mgc-demo{padding-top:28px !important}}
 `;
   function addStyle() { if (!doc || doc.getElementById('mgc-demo-css')) return; const s = doc.createElement('style'); s.id = 'mgc-demo-css'; s.textContent = css; (doc.head || doc.documentElement).appendChild(s); }
@@ -778,11 +839,16 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
   async function viewAs(id) {
     const a = app();
     const ls = root.localStorage;
+    let p = null;
     if (!id) {
-      ['gmg_player_id', 'gmg_player_name'].forEach(k => ls.removeItem(k));
+      // deleteProperty goes through the demo storage proxy (a bare removeItem() call on the proxy is not the proxy's method)
+      ['gmg_player_id', 'gmg_player_name'].forEach(k => { try { delete ls[k]; } catch (_) {} });
+      try { ls.removeItem('gmg_player_id'); ls.removeItem('gmg_player_name'); } catch (_) {}
       try { ls.removeItem(root.getCaptainAccessKey()); } catch (_) {}
+      if (a) a.myPlayerName = '';            // otherwise the app re-links this device by name on the next render
+      try { ls.removeItem('gmg_league_player_id'); } catch (_) {}
     } else {
-      const p = a.players.find(x => String(x.id) === String(id));
+      p = a.players.find(x => String(x.id) === String(id));
       if (!p) return 'That golfer is not signed up today.';
       ls.setItem('gmg_player_id', String(p.id));
       ls.setItem('gmg_player_name', p.name);
@@ -793,10 +859,11 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
         else ls.removeItem(root.getCaptainAccessKey());
       } catch (_) {}
     }
+    try { demoLS.setItem(PLAY_KEY, id ? String(p.league_player_id || '') || 'row:' + String(p.id) : 'admin'); } catch (_) {}
     await reload();
     try { if (fn('updateCaptainAccessUi')) root.updateCaptainAccessUi(); } catch (_) {}
     try { root.showView('view-home'); } catch (_) {}
-    return id ? 'Now viewing the app as that golfer.' : 'Now viewing as the league admin (no golfer).';
+    return id ? 'Now playing as ' + p.name + (p.is_captain ? ' (captain).' : '.') : 'Now viewing as the league admin (no golfer).';
   }
 
   async function finalizeRound() {
@@ -817,8 +884,9 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
   function sheetHtml() {
     const a = app();
     const players = a ? a.players.filter(p => p.status === 'approved') : [];
+    const me = currentLinked();
     const opts = ['<option value="">League admin (no golfer)</option>'].concat(players.map(p =>
-      '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.is_captain ? ' — captain' : '') + (p.team ? ' (' + esc(root.getTeamName ? root.getTeamName(p.team) : 'Team ' + p.team) + ')' : '') + '</option>'));
+      '<option value="' + esc(p.id) + '"' + (me && String(me.id) === String(p.id) ? ' selected' : '') + '>' + esc(p.name) + (p.is_captain ? ' — captain' : '') + (p.team ? ' (' + esc(root.getTeamName ? root.getTeamName(p.team) : 'Team ' + p.team) + ')' : '') + '</option>'));
     return '<div class="box">' +
       '<h3>🎭 Demo league</h3><small>12 fictional golfers with ' + ROUNDS + ' rounds already played. Nothing here touches the real league.</small>' +
       '<h4>Play round ' + (ROUNDS + 1) + ' (today)</h4>' +
@@ -829,8 +897,8 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
       '<div class="msg" id="mgc-demo-msg"></div>' +
       '<h4>Go to</h4>' +
       '<div class="row"><button data-d="go:rtg:registration">Registration (open / close)</button><button data-d="go:rtg:players">Players</button><button data-d="go:rtg:teams">Teams &amp; captains</button>' +
-      '<button data-d="go:myteam">Live scorecard</button><button data-d="go:money">Money Game</button><button data-d="go:history">History</button><button data-d="go:season">Season</button><button data-d="go:admin">Run the Game</button></div>' +
-      '<h4>View the app as</h4><div class="row"><select id="mgc-demo-as">' + opts.join('') + '</select><button data-d="as">Switch</button></div>' +
+      '<button data-d="go:myteam">Live scorecard</button><button data-d="go:money">Money Game</button><button data-d="go:stats">📊 Leaderboard</button><button data-d="go:history">History</button><button data-d="go:season">Season</button><button data-d="go:admin">Run the Game</button></div>' +
+      '<h4>Play as</h4><small>Pick any of the 12 golfers. Captains can keep score.</small><div class="row"><select id="mgc-demo-as">' + opts.join('') + '</select><button class="go" data-d="as">Play as this golfer</button></div>' +
       '<h4>Demo</h4><div class="row"><button class="warn" data-d="reset">↺ Reset demo</button><button class="warn" data-d="exit">Exit demo</button><button data-d="close">Close</button></div>' +
       '</div>';
   }
@@ -961,10 +1029,82 @@ body.mgc-demo #account-banner,body.mgc-demo #quick-nav-account,body.mgc-demo #mg
     const t = doc.getElementById('rtg-demo-tile');
     if (t) { const s = t.querySelector('small'); if (s) s.textContent = 'You are in the demo. Tap for tools'; }
   }
+  // ---- "Play as": this device is linked to a demo golfer (a captain by default) so My Team, Money Game, the live
+  // scorecard and the captain views work right away. Uses the same device keys the app's own registration / captain QR set.
+  function playAsChoice() { try { return demoLS.getItem(PLAY_KEY); } catch (_) { return null; } }
+  function findPlayAsPlayer(choice) {
+    const ps = (app() && app().players) || [];
+    if (choice === 'admin') return null;
+    if (choice && choice.indexOf('row:') === 0) { const hit = ps.find(p => String(p.id) === choice.slice(4)); if (hit) return hit; }
+    if (choice) { const hit = ps.find(p => String(p.league_player_id || '') === choice); if (hit) return hit; }
+    const approved = ps.filter(p => p.status === 'approved' && p.team);
+    const caps = approved.filter(p => p.is_captain).sort((a, b) => Number(a.team) - Number(b.team));
+    return caps[0] || approved[0] || null;
+  }
+  function currentLinked() {
+    try { const me = fn('getMyPlayer') ? root.getMyPlayer() : null; return me || null; } catch (_) { return null; }
+  }
+  async function ensurePlayAs(force) {
+    const choice = playAsChoice();
+    if (choice === 'admin' && !force) return null;
+    const linked = currentLinked();
+    if (linked && !force) {
+      // already linked to someone signed up today: keep it, and remember it for next time
+      if (!choice) { try { demoLS.setItem(PLAY_KEY, String(linked.league_player_id || '') || 'row:' + String(linked.id)); } catch (_) {} }
+      return linked;
+    }
+    const p = findPlayAsPlayer(choice);
+    if (!p) return null;
+    const ls = root.localStorage;
+    ls.setItem('gmg_player_id', String(p.id));
+    ls.setItem('gmg_player_name', p.name);
+    const a = app(); if (a) a.myPlayerName = p.name;
+    const team = a && a.teams.find(t => String(t.id) === String(p.team));
+    try {
+      if (p.is_captain && team) ls.setItem(root.getCaptainAccessKey(), JSON.stringify({ captainId: p.id, teamId: team.id, captainName: p.name, teamName: root.getTeamName(team.id), date: root.getTodayKey() }));
+    } catch (_) {}
+    if (!choice) { try { demoLS.setItem(PLAY_KEY, String(p.league_player_id || '') || 'row:' + String(p.id)); } catch (_) {} }
+    await reload();
+    try { if (fn('renderMyTeamLiveDashboard')) root.renderMyTeamLiveDashboard(); } catch (_) {}
+    try { if (fn('updateCaptainAccessUi')) root.updateCaptainAccessUi(); } catch (_) {}
+    return p;
+  }
+  api.ensurePlayAs = ensurePlayAs;
+
+  // After the app's own daily reset (a demo left open past midnight) put the round and the device link back.
+  function wrapDailyReset() {
+    if (typeof root.resetDailyGameIfNeeded !== 'function' || root.resetDailyGameIfNeeded.__demo) return;
+    const orig = root.resetDailyGameIfNeeded;
+    const w = async function () {
+      const out = await orig.apply(this, arguments);
+      if (out) {
+        try { rolloverToday(getDbObj()); } catch (_) {}
+        try { await reload(); await ensurePlayAs(false); rerenderVisible(); } catch (_) {}
+      }
+      return out;
+    };
+    w.__demo = true; root.resetDailyGameIfNeeded = w;
+  }
+  function rerenderVisible() {
+    ['renderHome', 'renderMyTeamLiveDashboard', 'renderMoneyGameCentral', 'renderLiveScorecard'].forEach(f => { try { if (fn(f)) root[f](); } catch (_) {} });
+  }
+
+  async function demoReady() {
+    for (let i = 0; i < 80; i++) {           // wait for the app's own startup (initApp) to finish
+      const st = doc.getElementById('live-status');
+      if (fn('getMyPlayer') && st && /Connected/.test(st.textContent || '')) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+    wrapDailyReset();
+    try { if (rolloverToday(getDbObj())) await reload(); } catch (_) {}
+    try { await ensurePlayAs(false); } catch (_) {}
+    rerenderVisible();
+  }
+
   function start() {
     mountBar(); wrapAll(); labelTile();
     // The app defines its functions after this file loads; wrap again once everything is up.
-    root.addEventListener('load', () => { wrapAll(); labelTile(); mountBar(); });
+    root.addEventListener('load', () => { wrapAll(); labelTile(); mountBar(); demoReady(); });
   }
   if (doc) { if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start); else start(); }
 

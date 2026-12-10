@@ -121,7 +121,7 @@ test('demo mode end to end: sign-ups, teams, captains, 18-hole scorecards, Best 
     // reset gives a fresh demo
     await page.goto(`http://${HOST}:${port}/?demo=1`, { waitUntil: 'networkidle2' }); await wait(800);
     await ev(() => MGCDemo.reset()); await page.waitForNavigation({ waitUntil: 'networkidle2' }); await wait(1000);
-    assert.equal(await ev(() => appState.players.length), 0);
+    assert.equal(await ev(() => appState.players.length), 12);   // v3 baseline: round 11 ready with all 12 signed up
 
     assert.deepEqual(dbRequests, [], 'the demo tried to reach the league database: ' + dbRequests.join(', '));
     assert.deepEqual(demoPageErrors, []);

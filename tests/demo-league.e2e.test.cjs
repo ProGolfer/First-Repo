@@ -122,23 +122,63 @@ test('demo league end to end: 12 golfers × 10 rounds, registration, captain, sc
     assert.equal(await ev(() => MGCScheduler.current().state), 'open');
     await shot('admin-run-the-game');
 
-    // ---- a golfer registers with the real form; the admin approves them with the real approve button
-    await ev(() => { showView('view-register'); document.getElementById('reg-name').value = 'Bogey Bob'; }); await wait(300);
+    // ---- v3: round 11 starts ready: all 12 signed up + approved, 3 teams of 4 with captains, rosters submitted,
+    // and this device already plays as a captain
+    const start = await ev(() => { const me = getMyPlayer(); return { players: appState.players.length, approved: appState.players.filter(p => p.status === 'approved').length,
+      teams: getActiveTeams().map(x => appState.players.filter(p => String(p.team) === String(x.id)).length), rosters: getActiveTeams().every(x => x.roster_submitted),
+      me: me && { name: me.name, captain: isCaptainPlayer(me), team: me.team } }; });
+    assert.deepEqual(start, { players: 12, approved: 12, teams: [4, 4, 4], rosters: true, me: { name: 'Birdie Barb', captain: true, team: 1 } });
+
+    // ---- every bottom tab in demo: no register-first dead end, no empty state, no error
+    const DEAD = /register (this|on this) device|Register this device first|No scores|Nothing here yet|Something went wrong/i;
+    for (const key of ['home', 'myteam', 'money', 'season', 'menu']) {
+      await ev(k => { const b = document.querySelector('.mgc-nav-btn[data-nav="' + k + '"]'); if (b) b.click(); }, key); await wait(1800);
+      const txt = await ev(() => document.body.innerText);
+      assert.doesNotMatch(txt, DEAD, key + ' shows a dead end');
+      if (key === 'menu') {
+        assert.equal(await ev(() => { const p = document.querySelector('.quick-nav-panel'); return !!p && p.getBoundingClientRect().top >= document.getElementById('mgc-demo-bar').getBoundingClientRect().bottom; }), true, 'menu starts below the DEMO MODE strip');
+        await ev(() => { const c = [...document.querySelectorAll('.quick-nav-panel button')].find(b => /close/i.test(b.innerText)); if (c) c.click(); }); await wait(400);
+      }
+      await shot('tab-' + key);
+    }
+    // the "Demo · Connected · Live" pill sits fully below the opaque DEMO MODE strip, even after scrolling
+    const strip = await ev(() => { const b = document.getElementById('mgc-demo-bar'); const s = document.getElementById('live-status'); return { bg: getComputedStyle(b).backgroundColor, barBottom: b.getBoundingClientRect().bottom, pillTop: s.getBoundingClientRect().top }; });
+    assert.doesNotMatch(strip.bg, /rgba\([^)]*,\s*0?\.\d+\)/, 'strip is opaque: ' + strip.bg);
+    assert.ok(strip.pillTop >= strip.barBottom, JSON.stringify(strip));
+
+    // ---- Play as: switch to a non-captain, then to the league admin, then back to the captain
+    const asTool = async name => {
+      await ev(() => MGCDemo.openTools()); await wait(250);
+      if (name !== undefined) await ev(n => { const sel = document.getElementById('mgc-demo-as'); const o = [...sel.options].find(x => x.text.startsWith(n)); sel.value = o ? o.value : ''; }, name);
+      await ev(() => document.querySelector('#mgc-demo-sheet [data-d="as"]').click()); await wait(1200);
+      await ev(() => document.getElementById('mgc-demo-sheet').classList.remove('open'));
+    };
+    await ev(() => MGCDemo.openTools()); await wait(250);
+    assert.equal(await ev(() => [...document.querySelectorAll('#mgc-demo-as option')].length), 13, '12 golfers + league admin');
+    assert.equal(await ev(() => [...document.querySelectorAll('#mgc-demo-sheet [data-d]')].some(b => b.getAttribute('data-d') === 'go:stats' && /Leaderboard/.test(b.innerText))), true, 'Leaderboard shortcut');
+    await shot('demo-tools-play-as');
+    await ev(() => document.getElementById('mgc-demo-sheet').classList.remove('open'));
+    await asTool('Hook Henry');
+    assert.deepEqual(await ev(() => { const me = getMyPlayer(); return me && { name: me.name, captain: isCaptainPlayer(me) }; }), { name: 'Hook Henry', captain: false });
+    await page.reload({ waitUntil: 'networkidle2' }); await wait(4000);
+    assert.equal(await ev(() => (getMyPlayer() || {}).name), 'Hook Henry', 'Play as choice survives a reload');
+    await asTool('');
+    assert.equal(await ev(() => getMyPlayer()), null, 'league admin = no golfer');
+    await page.reload({ waitUntil: 'networkidle2' }); await wait(4000);
+    assert.equal(await ev(() => getMyPlayer()), null, 'admin choice survives a reload');
+    await asTool('Birdie Barb');
+    assert.equal(await ev(() => isCaptainPlayer(getMyPlayer())), true);
+
+    // ---- Leaderboard shortcut opens the League Leaderboard
+    await tool('go:stats'); await wait(1200);
+    assert.match(await ev(() => document.getElementById('player-history').innerText), /League Leaderboard/);
+    await shot('tools-leaderboard-shortcut');
+
+    // ---- Register Now still works: a new walk-up signs up with the real form
+    await ev(() => { showView('view-register'); document.getElementById('reg-name').value = 'Visitor Vic'; }); await wait(300);
     await shot('registration-form');
     await ev(() => registerPlayer()); await wait(1200);
-    const bob = await ev(() => appState.players.find(p => p.name === 'Bogey Bob'));
-    assert.ok(bob, 'Bogey Bob registered');
-    assert.equal(bob.league_player_id, 'd3300000-0000-4000-8000-00000000012', 'linked to his permanent demo id');
-    if (bob.status !== 'approved') { await ev(id => approve(id), bob.id); await wait(900); }
-    assert.equal(await ev(() => appState.players.find(p => p.name === 'Bogey Bob').status), 'approved');
-    assert.match(await tool('signup'), /11 golfers signed up/);
-    assert.equal(await approvedCount(), 12);
-    assert.equal(await ev(() => appState.players.length), 12, 'no duplicate Bogey Bob');
-
-    // ---- captains + teams (auto mode: 12 golfers → 3 teams of 4)
-    assert.match(await tool('teams'), /3 teams picked/);
-    const t = await ev(() => ({ teams: getActiveTeams().map(x => appState.players.filter(p => String(p.team) === String(x.id)).length), captains: appState.players.filter(p => p.is_captain).length }));
-    assert.deepEqual(t, { teams: [4, 4, 4], captains: 3 });
+    assert.equal(await ev(() => appState.players.some(p => p.name === 'Visitor Vic')), true, 'the real walk-up form works');
     await ev(() => quickNavGo('teams')); await wait(1200);
     await shot('teams-and-captains');
 
@@ -186,7 +226,7 @@ test('demo league end to end: 12 golfers × 10 rounds, registration, captain, sc
     assert.ok(nightly.includes('delete players'), 'nightly DELETE players went to the demo store: ' + nightly.join(', '));
     assert.ok(nightly.includes('delete live_team_scores'));
     await ev(() => loadAllData()); await wait(500);
-    assert.equal(await ev(() => appState.players.length), 12, 'same rule as live: only rows registered before today are deleted (in memory here)');
+    assert.equal(await ev(() => appState.players.length), 13, 'same rule as live: only rows registered before today are deleted (in memory here); 12 demo golfers + Visitor Vic');
 
     // ---- Reset demo: back to the seeded 10-round baseline
     await ev(() => MGCDemo.openTools()); await wait(300);
@@ -194,7 +234,8 @@ test('demo league end to end: 12 golfers × 10 rounds, registration, captain, sc
     await ev(() => document.querySelector('#mgc-demo-sheet [data-d="reset"]').click());
     await page.waitForNavigation({ waitUntil: 'networkidle2' }); await wait(1500);
     const reset = await ev(() => ({ players: appState.players.length, hist: MGCDemo._db().tables.game_history.map(r => [r.player_name, r.game_date, r.stroke_score, r.money_won].join('|')) }));
-    assert.equal(reset.players, 0);
+    assert.equal(reset.players, 12, 'baseline: round 11 ready with all 12');
+    assert.equal(await ev(() => (getMyPlayer() || {}).name), 'Birdie Barb', 'after Reset demo the device plays as the default captain again');
     assert.equal(reset.hist.length, 120);
     assert.deepEqual(reset.hist.map(s => s.split('|').slice(0, 3).join('|')).sort(), hist.map(h => [h.n, h.d, h.s].join('|')).sort(), 'same baseline after reset');
 

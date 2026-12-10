@@ -120,7 +120,7 @@ test('PROVE: a whole game day of reads and writes through the demo client sends 
   ok(await c.from('game_history').insert([{ player_name: 'Birdie Barb', game_date: '2026-12-07', stroke_score: 80 }]).select('*').single());
   // filters: in / not / lt / gte / or / order / limit
   assert.equal((await c.from('players').select('*').in('id', [ins.data[0].id])).data.length, 1);
-  assert.equal((await c.from('players').select('*').not('id', 'is', null)).data.length, 2);
+  assert.equal((await c.from('players').select('*').not('id', 'is', null)).data.length, 14);   // 12 seeded for round 11 + 2 inserted
   assert.equal((await c.from('players').select('*').lt('registered_at', '2000-01-01T00:00:00Z')).data.length, 0);
   assert.equal((await c.from('players').select('*').or('registered_at.is.null,registered_at.lt."2000-01-01T00:00:00.000Z"')).data.length, 0);
   const hist = (await c.from('game_history').select('*').order('created_at', { ascending: false }).limit(5)).data;
@@ -251,7 +251,7 @@ test('seed data: fake history built with the app\'s own scoring and payout code'
   const { b, env, db } = freshWithRealEngine();
   const T = db.tables;
   assert.equal(T.teams.length, 8);
-  assert.equal(T.players.length, 0);                   // fresh: nobody signed up today
+  assert.equal(T.players.length, 12);                  // v3: round 11 starts with all 12 signed up, approved and on teams
   assert.equal(T.league_players.length, 12);
   assert.equal(T.settings.find(s => s.key === 'app').registration_closed, false);
   const rows = T.game_history;
